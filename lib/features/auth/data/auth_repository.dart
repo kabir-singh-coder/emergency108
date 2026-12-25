@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/config/app_config.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/services/auth_session_service.dart';
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
@@ -14,6 +15,12 @@ class AuthRepository {
   AuthRepository(this._dio);
 
   Future<void> sendOtp(String phoneNumber, String role) async {
+    if (!AppConfig.hasBackend) {
+      throw StateError(
+        'Phone OTP requires a configured authentication server. '
+        'Use the offline profile option to continue without a server.',
+      );
+    }
     try {
       await _dio.post('/auth/send-otp', data: {
         'phone': phoneNumber,
