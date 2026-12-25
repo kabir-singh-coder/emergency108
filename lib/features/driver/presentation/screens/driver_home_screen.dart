@@ -688,6 +688,10 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> with Widget
 
   void _startLocationUpdates() {
     _wsLocationService?.stopTracking();
+    if (!AppConfig.hasBackend) {
+      debugPrint('Driver location sync unavailable: BACKEND_URL is not configured.');
+      return;
+    }
 
     // Use AppConfig.wsBaseUrl which automatically strips /api from the REST base URL
     // so that WsLocationService can correctly append /ws for STOMP connections.

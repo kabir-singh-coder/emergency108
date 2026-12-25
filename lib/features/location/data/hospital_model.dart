@@ -5,6 +5,7 @@ class HospitalModel {
   final double longitude;
   final String? address;
   final String? phone;
+  final double distanceKm;
 
   const HospitalModel({
     required this.id,
@@ -13,18 +14,30 @@ class HospitalModel {
     required this.longitude,
     this.address,
     this.phone,
+    this.distanceKm = 0,
   });
 
   factory HospitalModel.fromJson(Map<String, dynamic> json) {
     return HospitalModel(
-      id: json['id'],
-      name: json['name'],
-      latitude: json['latitude'].toDouble(),
-      longitude: json['longitude'].toDouble(),
-      address: json['address'],
-      phone: json['phone'],
+      id: (json['id'] as num).toInt(),
+      name: json['name']?.toString() ?? 'Hospital',
+      latitude: (json['latitude'] as num).toDouble(),
+      longitude: (json['longitude'] as num).toDouble(),
+      address: json['address']?.toString(),
+      phone: json['phone']?.toString(),
+      distanceKm: (json['distanceKm'] as num?)?.toDouble() ?? 0,
     );
   }
+
+  HospitalModel copyWith({double? distanceKm}) => HospitalModel(
+        id: id,
+        name: name,
+        latitude: latitude,
+        longitude: longitude,
+        address: address,
+        phone: phone,
+        distanceKm: distanceKm ?? this.distanceKm,
+      );
 
   Map<String, dynamic> toJson() {
     return {
@@ -34,6 +47,7 @@ class HospitalModel {
       'longitude': longitude,
       'address': address,
       'phone': phone,
+      'distanceKm': distanceKm,
     };
   }
 }

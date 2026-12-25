@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:latlong2/latlong.dart';
+import '../../../../core/widgets/live_map_pin.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_pallete.dart';
 import '../../data/helping_hand_model.dart';
@@ -598,8 +600,6 @@ class _EmergencyMapSheet extends StatefulWidget {
 }
 
 class _EmergencyMapSheetState extends State<_EmergencyMapSheet> {
-  GoogleMapController? _mapController;
-
   late final LatLng _target = LatLng(
     widget.emergency.latitude,
     widget.emergency.longitude,
@@ -609,55 +609,38 @@ class _EmergencyMapSheetState extends State<_EmergencyMapSheet> {
       ? LatLng(widget.userPosition!.latitude, widget.userPosition!.longitude)
       : null;
 
-  late final Set<Marker> _markers = {
-    Marker(
-      markerId: const MarkerId('emergency'),
-      position: _target,
-      icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
-      infoWindow: InfoWindow(
-        title: '${widget.emergency.type} Emergency',
-        snippet: '${widget.emergency.distanceKm.toStringAsFixed(1)} km away · ${widget.emergency.victimName}',
-      ),
-    ),
-    if (_userLatLng != null)
-      Marker(
-        markerId: const MarkerId('my_location'),
-        position: _userLatLng!,
-        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
-        infoWindow: const InfoWindow(title: 'You'),
-      ),
-  };
+  List<Marker> get _markers => [
+        Marker(
+          point: _target,
+          width: 52,
+          height: 42,
+          child: Tooltip(
+            message: '${widget.emergency.type} Emergency · ${widget.emergency.distanceKm.toStringAsFixed(1)} km',
+            child: const LiveMapPin(type: LiveMapPinType.emergency),
+          ),
+        ),
+        if (_userLatLng != null)
+          Marker(
+            point: _userLatLng!,
+            width: 48,
+            height: 42,
+            child: const Tooltip(
+              message: 'You',
+              child: LiveMapPin(type: LiveMapPinType.user),
+            ),
+          ),
+      ];
 
-  void _fitBounds() {
-    if (_mapController == null || _userLatLng == null) return;
-    final bounds = LatLngBounds(
-      southwest: LatLng(
-        _target.latitude < _userLatLng!.latitude ? _target.latitude : _userLatLng!.latitude,
-        _target.longitude < _userLatLng!.longitude ? _target.longitude : _userLatLng!.longitude,
-      ),
-      northeast: LatLng(
-        _target.latitude > _userLatLng!.latitude ? _target.latitude : _userLatLng!.latitude,
-        _target.longitude > _userLatLng!.longitude ? _target.longitude : _userLatLng!.longitude,
-      ),
-    );
-    _mapController!.animateCamera(CameraUpdate.newLatLngBounds(bounds, 80));
-  }
-
-  Future<void> _openGoogleMapsNavigation() async {
+  Future<void> _openMapNavigation() async {
     final url = Uri.parse(
-      'https://www.google.com/maps/dir/?api=1'
-      '&destination=${widget.emergency.latitude},${widget.emergency.longitude}'
-      '&travelmode=walking',
+      'https://www.openstreetmap.org/directions?'
+      'to=${widget.emergency.latitude}%2C${widget.emergency.longitude}',
     );
     if (await canLaunchUrl(url)) {
       await launchUrl(url, mode: LaunchMode.externalApplication);
+    } else {
+      debugPrint('No map app or browser available for navigation');
     }
-  }
-
-  @override
-  void dispose() {
-    _mapController?.dispose();
-    super.dispose();
   }
 
   @override
@@ -758,23 +741,19 @@ class _EmergencyMapSheetState extends State<_EmergencyMapSheet> {
               Expanded(
                 child: ClipRRect(
                   borderRadius: const BorderRadius.vertical(bottom: Radius.circular(20)),
-                  child: GoogleMap(
-                    initialCameraPosition: CameraPosition(target: _target, zoom: 15.5),
-                    markers: _markers,
-                    myLocationEnabled: true,
-                    myLocationButtonEnabled: true,
-                    zoomControlsEnabled: false,
-                    onMapCreated: (ctrl) {
-                      _mapController = ctrl;
-                      // Show info window and fit bounds after a short delay
-                      Future.delayed(
-                        const Duration(milliseconds: 600),
-                        () {
-                          ctrl.showMarkerInfoWindow(const MarkerId('emergency'));
-                          _fitBounds();
-                        },
-                      );
-                    },
+                  child: FlutterMap(
+                    options: MapOptions(initialCenter: _target, initialZoom: 15.5),
+                    children: [
+                      TileLayer(
+                        urlTemplate:
+                            'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+                        userAgentPackageName: 'com.emergency108.app',
+                      ),
+                      MarkerLayer(markers: _markers),
+                      const RichAttributionWidget(
+                        attributions: [TextSourceAttribution('© OpenStreetMap contributors')],
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -785,7 +764,7 @@ class _EmergencyMapSheetState extends State<_EmergencyMapSheet> {
                 child: SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: _openGoogleMapsNavigation,
+                    onPressed: _openMapNavigation,
                     icon: const Icon(Icons.directions_walk_rounded, size: 20),
                     label: const Text(
                       'Navigate to Emergency',

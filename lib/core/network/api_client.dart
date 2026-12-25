@@ -6,8 +6,8 @@ import 'package:emergency108_app/core/config/app_config.dart';
 final apiClientProvider = Provider<Dio>((ref) {
   final dio = Dio(BaseOptions(
     baseUrl: AppConfig.backendUrl,
-    connectTimeout: const Duration(seconds: 30),
-    receiveTimeout: const Duration(seconds: 30),
+    connectTimeout: const Duration(seconds: 5),
+    receiveTimeout: const Duration(seconds: 8),
     headers: {
       'Content-Type': 'application/json',
       'Accept': 'application/json',

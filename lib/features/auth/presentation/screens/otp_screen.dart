@@ -1,512 +1,343 @@
 import 'dart:async';
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:emergency108_app/core/theme/app_theme.dart';
 import 'package:sms_autofill/sms_autofill.dart';
-import 'package:emergency108_app/features/auth/data/auth_repository.dart';
+
 import 'package:emergency108_app/core/services/fcm_notification_service.dart';
+import 'package:emergency108_app/core/theme/app_theme.dart';
+import 'package:emergency108_app/features/auth/data/auth_repository.dart';
 
 class OtpScreen extends ConsumerStatefulWidget {
   final String phone;
   final String role;
 
-  const OtpScreen({
-    super.key,
-    required this.phone,
-    required this.role,
-  });
+  const OtpScreen({super.key, required this.phone, required this.role});
 
   @override
   ConsumerState<OtpScreen> createState() => _OtpScreenState();
 }
 
 class _OtpScreenState extends ConsumerState<OtpScreen> {
-  final List<TextEditingController> _otpControllers = List.generate(
-    6,
-    (index) => TextEditingController(),
-  );
-  final List<FocusNode> _focusNodes = List.generate(6, (index) => FocusNode());
-
-  // FIX: Use ValueNotifier for the countdown so ONLY the timer text widget
-  // rebuilds every second — not the entire OTP screen with all 6 TextFields.
-  final ValueNotifier<int> _timerNotifier = ValueNotifier(60);
-  final ValueNotifier<bool> _canResendNotifier = ValueNotifier(false);
-
+  final List<TextEditingController> _controllers =
+      List.generate(6, (_) => TextEditingController());
+  final List<FocusNode> _focusNodes = List.generate(6, (_) => FocusNode());
+  final ValueNotifier<int> _secondsRemaining = ValueNotifier(30);
   Timer? _timer;
-  bool _isOtpComplete = false;
   bool _isVerifying = false;
+  bool _isOtpComplete = false;
+  bool _autoSubmitScheduled = false;
 
   @override
   void initState() {
     super.initState();
-    _startTimer();
-    for (var controller in _otpControllers) {
+    for (final controller in _controllers) {
       controller.addListener(_checkOtpComplete);
     }
+    for (final node in _focusNodes) {
+      node.addListener(_handleFocusChange);
+    }
+    _startTimer();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _focusNodes[0].requestFocus();
+      if (mounted) _focusNodes.first.requestFocus();
     });
     _listenForSmsCode();
   }
 
-  void _listenForSmsCode() async {
+  Future<void> _listenForSmsCode() async {
     try {
       await SmsAutoFill().listenForCode();
-      // Signature only needed during development/testing
-      assert(() {
-        SmsAutoFill().getAppSignature.then((sig) => debugPrint('App Signature: $sig'));
-        return true;
-      }());
-    } catch (e) {
-      debugPrint('SMS Autofill Error: $e');
+    } catch (error) {
+      debugPrint('SMS autofill unavailable: $error');
     }
   }
 
-  // FIX: Guard setState — only call it when _isOtpComplete actually changes.
-  // Previously setState was called unconditionally on every keystroke across
-  // all 6 boxes, rebuilding the entire screen even when nothing changed.
-  void _checkOtpComplete() {
-    final complete = _otpControllers.every((c) => c.text.isNotEmpty);
-    if (complete != _isOtpComplete) {
-      setState(() => _isOtpComplete = complete);
-    }
-  }
-
-  // FIX: Timer now updates ValueNotifiers instead of calling setState.
-  // Only the two small ValueListenableBuilder widgets rebuild — not the
-  // whole screen with 6 TextFields, gradients, and all text every second.
   void _startTimer() {
     _timer?.cancel();
-    _timerNotifier.value = 60;
-    _canResendNotifier.value = false;
+    _secondsRemaining.value = 30;
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_timerNotifier.value == 0) {
+      if (_secondsRemaining.value <= 1) {
+        _secondsRemaining.value = 0;
         timer.cancel();
-        _canResendNotifier.value = true;
       } else {
-        _timerNotifier.value--;
+        _secondsRemaining.value--;
       }
     });
   }
 
+  void _checkOtpComplete() {
+    final complete = _controllers.every((controller) => controller.text.isNotEmpty);
+    if (!mounted) return;
+    setState(() {
+      _isOtpComplete = complete;
+      if (!complete) _autoSubmitScheduled = false;
+    });
+    if (complete && !_isVerifying && !_autoSubmitScheduled) {
+      _autoSubmitScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _verifyOtp();
+      });
+    }
+  }
+
+  void _handleFocusChange() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
-    for (var controller in _otpControllers) {
-      controller.dispose();
+    for (final controller in _controllers) {
+      controller
+        ..removeListener(_checkOtpComplete)
+        ..dispose();
     }
-    for (var node in _focusNodes) {
-      node.dispose();
+    for (final node in _focusNodes) {
+      node
+        ..removeListener(_handleFocusChange)
+        ..dispose();
     }
     _timer?.cancel();
-    _timerNotifier.dispose();
-    _canResendNotifier.dispose();
+    _secondsRemaining.dispose();
     SmsAutoFill().unregisterListener();
     super.dispose();
   }
 
-  void _resendOtp() async {
-    if (_isVerifying) return;
-    setState(() => _isOtpComplete = false);
-    // Clear all boxes
-    for (var c in _otpControllers) {
-      c.clear();
+  Future<void> _resendOtp() async {
+    if (_isVerifying || _secondsRemaining.value > 0) return;
+    for (final controller in _controllers) {
+      controller.clear();
     }
-    _focusNodes[0].requestFocus();
+    _autoSubmitScheduled = false;
+    _focusNodes.first.requestFocus();
     try {
       await ref.read(authRepositoryProvider).sendOtp(widget.phone, widget.role);
-
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('OTP has been resent!'),
-          backgroundColor: Colors.green,
-        ),
-      );
-
       _startTimer();
-    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('A new code has been sent.')),
+      );
+    } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString()),
-          backgroundColor: Colors.red,
-        ),
+        SnackBar(content: Text(error.toString())),
       );
     }
   }
 
-  void _verifyOtp() async {
-    final otp = _otpControllers.map((c) => c.text).join();
-    if (otp.length != 6) return;
-    if (_isVerifying) return;
-
+  Future<void> _verifyOtp() async {
+    final otp = _controllers.map((controller) => controller.text).join();
+    if (otp.length != 6 || _isVerifying) return;
     setState(() => _isVerifying = true);
-
     try {
-      final token = await ref.read(authRepositoryProvider).verifyOtp(
-        widget.phone,
-        otp,
-      );
-
-      debugPrint('Token received: ${token.substring(0, 10)}...');
-
+      await ref.read(authRepositoryProvider).verifyOtp(widget.phone, otp);
       if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('OTP Verified Successfully!'),
-          backgroundColor: Colors.green,
-        ),
-      );
-
-      // Register FCM token for push notifications (non-blocking)
-      unawaited(() async {
-        try {
-          final fcmService = FCMNotificationService();
-          final fcmToken = await fcmService.initialize();
-          if (fcmToken != null) {
-            await ref.read(authRepositoryProvider).registerFcmToken(fcmToken);
-            fcmService.setupForegroundHandler();
-            fcmService.setupNotificationTapHandler((data) {
-              debugPrint('Notification tapped with data: $data');
-            });
-          }
-        } catch (e) {
-          debugPrint('FCM registration failed (non-critical): $e');
-        }
-      }());
-
-      // Check profile completion status
+      unawaited(_registerNotifications());
       final prefs = await SharedPreferences.getInstance();
-      final isProfileComplete = prefs.getBool('is_profile_complete') ?? false;
-      final actualRole = (prefs.getString('user_role') ?? 'PUBLIC').toUpperCase();
-
+      final profileComplete = prefs.getBool('is_profile_complete') ?? false;
+      final role = (prefs.getString('user_role') ?? widget.role).toUpperCase();
       if (!mounted) return;
-
-      if (isProfileComplete) {
-        if (actualRole == 'DRIVER') {
-          context.go('/driver-home');
-        } else {
-          context.go('/home');
-        }
-      } else {
+      if (!profileComplete) {
         context.go('/profile');
+      } else if (role == 'DRIVER') {
+        context.go('/driver-home');
+      } else {
+        context.go('/home');
       }
-    } catch (e) {
+    } catch (error) {
+      _autoSubmitScheduled = false;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString()),
-          backgroundColor: Colors.red,
-        ),
+        SnackBar(content: Text(error.toString())),
       );
     } finally {
       if (mounted) setState(() => _isVerifying = false);
     }
   }
 
-  String _getMaskedPhone() {
-    if (widget.phone.length >= 10) {
-      final first2 = widget.phone.substring(0, 2);
-      final last4 = widget.phone.substring(widget.phone.length - 4);
-      return '+91 $first2****$last4';
+  Future<void> _registerNotifications() async {
+    try {
+      final service = FCMNotificationService();
+      final token = await service.initialize();
+      if (token != null) {
+        await ref.read(authRepositoryProvider).registerFcmToken(token);
+        service.setupForegroundHandler();
+      }
+    } catch (error) {
+      debugPrint('Optional push setup failed: $error');
     }
-    return '+91 ${widget.phone}';
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      resizeToAvoidBottomInset: true,
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: AppTheme.backgroundGradient,
-        ),
-        child: SafeArea(
-          child: SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.symmetric(horizontal: 32.0),
-            child: Column(
-              children: [
-                const SizedBox(height: 60),
-                // Title
-                Text(
-                  'Verify OTP',
-                  style: GoogleFonts.poppins(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black87,
+      backgroundColor: AppTheme.surface,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight - 44),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () => context.go('/home'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.primaryRed,
+                        shape: const StadiumBorder(),
+                        side: const BorderSide(color: Color(0xFFFFD1D1)),
+                      ),
+                      child: const Text('SOS Without Login  →'),
+                    ),
                   ),
-                ),
-
-                    const SizedBox(height: 40),
-
-                    // OTP sent to text
-                    Text(
-                      'OTP sent to ${_getMaskedPhone()}',
-                      style: GoogleFonts.inter(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.black87,
-                      ),
-                    ),
-
-                    const SizedBox(height: 40),
-
-                    // Enter OTP Label
-                    Center(
-                      child: Container(
-                        width: 280,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Enter OTP',
-                          style: GoogleFonts.inter(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black87,
-                          ),
+                  const SizedBox(height: 32),
+                  Text(
+                    'Enter your verification code',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                          color: AppTheme.ink,
+                          fontSize: 26,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.7,
                         ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    // OTP Input Boxes
-                    // FIX: Use KeyboardListener to handle backspace on already-empty boxes.
-                    // Previously, pressing backspace on an empty box did nothing because
-                    // onChanged only fires when the value changes — it never fires on an
-                    // already-empty field. Now backspace always moves focus back.
-                    Center(
-                      child: SizedBox(
-                        width: 280,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: List.generate(6, (index) {
-                            return SizedBox(
-                              width: 40,
-                              height: 50,
-                              child: KeyboardListener(
-                                focusNode: FocusNode(skipTraversal: true),
-                                onKeyEvent: (event) {
-                                  // FIX: Handle backspace on an already-empty box.
-                                  // onChanged never fires for backspace when field is empty,
-                                  // so we catch it here and move focus to previous box.
-                                  if (event is KeyDownEvent &&
-                                      event.logicalKey == LogicalKeyboardKey.backspace &&
-                                      _otpControllers[index].text.isEmpty &&
-                                      index > 0) {
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'We sent a 6-digit code to +91 ${widget.phone}',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: const Color(0xFF71717A),
+                        ),
+                  ),
+                  const SizedBox(height: 32),
+                  Row(
+                    children: List.generate(6, (index) {
+                      final isFocused = _focusNodes[index].hasFocus;
+                      return Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(right: index == 5 ? 0 : 8),
+                          child: AnimatedScale(
+                            key: ValueKey('${index}_${_controllers[index].text}'),
+                            scale: _controllers[index].text.isEmpty ? 1 : 1.04,
+                            duration: const Duration(milliseconds: 150),
+                            curve: Curves.easeOutBack,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 130),
+                              height: 58,
+                              decoration: BoxDecoration(
+                                color: AppTheme.surface,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isFocused ? AppTheme.ink : AppTheme.line,
+                                  width: isFocused ? 1.5 : 1,
+                                ),
+                              ),
+                              child: TextField(
+                                controller: _controllers[index],
+                                focusNode: _focusNodes[index],
+                                keyboardType: TextInputType.number,
+                                textAlign: TextAlign.center,
+                                maxLength: 1,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                ],
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.ink,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                                decoration: const InputDecoration(
+                                  counterText: '',
+                                  filled: false,
+                                  border: InputBorder.none,
+                                  contentPadding: EdgeInsets.only(bottom: 2),
+                                ),
+                                onChanged: (value) {
+                                  if (value.isNotEmpty && index < 5) {
+                                    _focusNodes[index + 1].requestFocus();
+                                  } else if (value.isEmpty && index > 0) {
                                     _focusNodes[index - 1].requestFocus();
                                   }
                                 },
-                                child: TextField(
-                                  controller: _otpControllers[index],
-                                  focusNode: _focusNodes[index],
-                                  keyboardType: TextInputType.number,
-                                  textAlign: TextAlign.center,
-                                  maxLength: 1,
-                                  autofocus: index == 0,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                  ],
-                                  style: GoogleFonts.inter(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.black87,
-                                  ),
-                                  decoration: const InputDecoration(
-                                    counterText: '',
-                                    filled: true,
-                                    // FIX: Replace withOpacity() (allocates a new Color object
-                                    // every build call) with a pre-computed const hex value.
-                                    // 0xCC = 80% opacity on white = #CCFFFFFF
-                                    fillColor: Color(0xCCFFFFFF),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.all(Radius.circular(12)),
-                                      borderSide: BorderSide(
-                                        color: Color(0x4D000000), // black @ 30%
-                                        width: 1.5,
-                                      ),
-                                    ),
-                                    enabledBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.all(Radius.circular(12)),
-                                      borderSide: BorderSide(
-                                        color: Color(0x4D000000), // black @ 30%
-                                        width: 1.5,
-                                      ),
-                                    ),
-                                    focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.all(Radius.circular(12)),
-                                      borderSide: BorderSide(
-                                        color: Colors.black,
-                                        width: 2,
-                                      ),
-                                    ),
-                                    contentPadding: EdgeInsets.symmetric(vertical: 12),
-                                  ),
-                                  onChanged: (value) {
-                                    if (value.isNotEmpty && index < 5) {
-                                      _focusNodes[index + 1].requestFocus();
-                                    } else if (value.isEmpty && index > 0) {
-                                      _focusNodes[index - 1].requestFocus();
-                                    }
-                                  },
-                                ),
                               ),
-                            );
-                          }),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 50),
-
-                    // Verify OTP Button — shows spinner while verifying
-                    AnimatedOpacity(
-                      opacity: _isOtpComplete ? 1.0 : 0.5,
-                      duration: const Duration(milliseconds: 200),
-                      child: GestureDetector(
-                        onTap: (_isOtpComplete && !_isVerifying) ? _verifyOtp : null,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 50,
-                            vertical: 14,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                Color(0xFFF5E5E5),
-                                Color(0xFFE60D11),
-                                Color(0xFFC80000),
-                                Color(0xFFE21F22),
-                                Color(0xFFF5E5E5),
-                              ],
-                              stops: [0.0, 0.25, 0.5, 0.75, 1.0],
-                            ),
-                            borderRadius: BorderRadius.circular(30),
-                            border: Border.all(color: Colors.black, width: 2),
-                          ),
-                          child: _isVerifying
-                              ? const SizedBox(
-                                  height: 24,
-                                  width: 24,
-                                  child: CircularProgressIndicator(
-                                    color: Colors.white,
-                                    strokeWidth: 2.5,
-                                  ),
-                                )
-                              : Text(
-                                  'Verify OTP',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    // Didn't receive OTP
-                    Text(
-                      "Didn't receive OTP?",
-                      style: GoogleFonts.inter(
-                        fontSize: 14,
-                        color: Colors.black87,
-                      ),
-                    ),
-
-                    const SizedBox(height: 4),
-
-                    // FIX: Resend button and timer now use ValueListenableBuilder.
-                    // Previously these called setState every second (via startTimer)
-                    // rebuilding the ENTIRE screen. Now only these tiny widgets rebuild.
-                    ValueListenableBuilder<bool>(
-                      valueListenable: _canResendNotifier,
-                      builder: (context, canResend, _) {
-                        return canResend
-                            ? GestureDetector(
-                                onTap: _resendOtp,
-                                child: Text(
-                                  'Resend',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFFE60D11),
-                                    decoration: TextDecoration.underline,
-                                  ),
-                                ),
-                              )
-                            : Text(
-                                'Resend',
-                                style: GoogleFonts.inter(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.grey,
-                                ),
-                              );
-                      },
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    // FIX: Timer text uses ValueListenableBuilder — zero setState calls
-                    // per second on the parent widget. Only this Text rebuilds.
-                    ValueListenableBuilder<bool>(
-                      valueListenable: _canResendNotifier,
-                      builder: (context, canResend, _) {
-                        if (canResend) return const SizedBox.shrink();
-                        return ValueListenableBuilder<int>(
-                          valueListenable: _timerNotifier,
-                          builder: (context, seconds, _) {
-                            return Text(
-                              'Resend available in ${seconds}s',
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                color: Colors.black87,
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 40),
-
-                    // Back Button — rises above keyboard naturally
-                    GestureDetector(
-                      onTap: () => Navigator.of(context).pop(),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.arrow_back, color: Colors.white, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Back',
-                            style: GoogleFonts.inter(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ],
+                        ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 24),
+                  ValueListenableBuilder<int>(
+                    valueListenable: _secondsRemaining,
+                    builder: (context, seconds, _) => Text(
+                      seconds > 0
+                          ? 'Resend code in 00:${seconds.toString().padLeft(2, '0')}'
+                          : 'You can request a new code',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Color(0xFF71717A),
+                        fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
-
-                    const SizedBox(height: 32),
-                  ],        // closes Column children
-                ),          // closes Column
-              ),            // closes SingleChildScrollView
-            ),              // closes SafeArea
-          ),                // closes Container
-        );                  // closes Scaffold
-      }
-    }
+                  ),
+                  ValueListenableBuilder<int>(
+                    valueListenable: _secondsRemaining,
+                    builder: (context, seconds, _) => TextButton(
+                      onPressed: seconds == 0 ? _resendOtp : null,
+                      child: const Text('Resend code'),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    height: 56,
+                    child: ElevatedButton(
+                      onPressed: _isOtpComplete && !_isVerifying
+                          ? _verifyOtp
+                          : null,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.ink,
+                        disabledBackgroundColor: const Color(0xFFD4D4D8),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: _isVerifying
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text(
+                              'Verify code',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                              ),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+                  TextButton.icon(
+                    onPressed: () => context.pop(),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                    label: const Text('Change mobile number'),
+                    style: TextButton.styleFrom(foregroundColor: AppTheme.ink),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

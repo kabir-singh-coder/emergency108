@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../../../core/config/app_config.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/live_map_pin.dart';
 import '../../../location/data/map_repository.dart';
 
 class ActiveMissionView extends ConsumerStatefulWidget {
@@ -30,18 +33,15 @@ class ActiveMissionView extends ConsumerStatefulWidget {
 }
 
 class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
-  final Completer<GoogleMapController> _controller = Completer();
-  Set<Polyline> _polylines = {};
-  Set<Marker> _markers = {};
+  final MapController _controller = MapController();
+  List<Polyline> _polylines = [];
+  List<Marker> _markers = [];
   Timer? _debounceTimer;
   LatLng? _lastRouteDest;
   bool _isUpdatingMap = false;
 
   // Default to New Delhi
-  static const CameraPosition _kGooglePlex = CameraPosition(
-    target: LatLng(28.6139, 77.2090),
-    zoom: 14.4746,
-  );
+  bool _mapReady = false;
 
   @override
   void initState() {
@@ -146,38 +146,14 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
 
     // 2. Update Markers
     setState(() {
-      _markers = {
-        Marker(
-          markerId: const MarkerId('driver'),
-          position: driverLoc,
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueBlue),
-          infoWindow: const InfoWindow(title: 'You'),
-        ),
-        Marker(
-          markerId: const MarkerId('patient'),
-          position: patientLoc,
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
-          infoWindow: const InfoWindow(title: 'Patient Location'),
-        ),
+      _markers = [
+        _mapMarker(driverLoc, 'You', Colors.blue),
+        _mapMarker(patientLoc, 'Patient Location', Colors.red),
         if (hospitalLoc != null)
-          Marker(
-            markerId: const MarkerId('hospital'),
-            position: hospitalLoc,
-            icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
-            infoWindow: InfoWindow(title: hospitalName ?? 'Hospital'),
-          ),
-      };
+          _mapMarker(hospitalLoc, hospitalName ?? 'Hospital', Colors.green),
+      ];
     });
-
-    // 3. Keep Camera Focused
-    final GoogleMapController controller = await _controller.future;
-    final List<LatLng> boundsPoints = [
-      driverLoc,
-      routeDestination,
-      if (hospitalLoc != null && status == 'TO_HOSPITAL') hospitalLoc,
-    ];
-    LatLngBounds bounds = _boundsFromLatLngList(boundsPoints);
-    controller.animateCamera(CameraUpdate.newLatLngBounds(bounds, 100));
+    if (_mapReady) _controller.move(routeDestination, 14);
 
     // Route fetch — debounced + cached.
     // Only calls the Directions API when destination moves > 30 m.
@@ -192,55 +168,53 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
         final route = await ref.read(mapRepositoryProvider).getRouteCoordinates(
           driverLoc,
           routeDestination,
-          AppConfig.googleMapsApiKey,
         );
         if (mounted) {
           setState(() {
-            _polylines = {
+            _polylines = [
               Polyline(
-                polylineId: const PolylineId('route'),
                 points: route.isNotEmpty ? route : [driverLoc, routeDestination],
                 color: Colors.blue,
-                width: 5,
-                geodesic: true,
+                strokeWidth: 5,
               ),
-            };
+            ];
           });
         }
       } catch (e) {
         debugPrint('Route fetch error: $e');
         if (mounted) {
           setState(() {
-            _polylines = {
+            _polylines = [
               Polyline(
-                polylineId: const PolylineId('route'),
                 points: [driverLoc, routeDestination],
                 color: Colors.blue.withOpacity(0.5),
-                width: 4,
-                geodesic: true,
-                patterns: [PatternItem.dash(10), PatternItem.gap(8)],
+                strokeWidth: 4,
               )
-            };
+            ];
           });
         }
       }
     });
   }
 
-  LatLngBounds _boundsFromLatLngList(List<LatLng> list) {
-    double? x0, x1, y0, y1;
-    for (LatLng latLng in list) {
-      if (x0 == null) {
-        x0 = x1 = latLng.latitude;
-        y0 = y1 = latLng.longitude;
-      } else {
-        if (latLng.latitude > x1!) x1 = latLng.latitude;
-        if (latLng.latitude < x0) x0 = latLng.latitude;
-        if (latLng.longitude > y1!) y1 = latLng.longitude;
-        if (latLng.longitude < y0!) y0 = latLng.longitude;
-      }
-    }
-    return LatLngBounds(northeast: LatLng(x1!, y1!), southwest: LatLng(x0!, y0!));
+  Marker _mapMarker(LatLng point, String title, Color color) {
+    final type = title == 'You'
+        ? LiveMapPinType.ambulance
+        : color == Colors.green
+            ? LiveMapPinType.hospital
+            : LiveMapPinType.emergency;
+    return Marker(
+      point: point,
+      width: type == LiveMapPinType.hospital ? 120 : 96,
+      height: 42,
+      child: Tooltip(
+        message: title,
+        child: LiveMapPin(
+          type: type,
+          label: type == LiveMapPinType.hospital ? title : null,
+        ),
+      ),
+    );
   }
 
   @override
@@ -249,7 +223,6 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
 
     // Logic for next action button
     String nextActionText = "Accept Mission";
-    Color nextActionColor = Colors.green;
     
     if (status == 'ASSIGNED') {
       nextActionText = "Accept Mission";
@@ -308,55 +281,118 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
           child: SizedBox(
            height: MediaQuery.of(context).size.height,
            width: MediaQuery.of(context).size.width,
-           child: GoogleMap(
-              mapType: MapType.normal,
-              initialCameraPosition: _kGooglePlex,
-              myLocationEnabled: true,
-              myLocationButtonEnabled: false, // Cleaner UI
-              zoomControlsEnabled: false, // Use gestures
-              polylines: _polylines,
-              markers: _markers,
-              onMapCreated: (GoogleMapController controller) {
-                _controller.complete(controller);
-                _updateMap();
-              },
+           child: FlutterMap(
+              mapController: _controller,
+              options: MapOptions(
+                initialCenter: LatLng(20.5937, 78.9629),
+                initialZoom: 5,
+                onMapReady: () {
+                  _mapReady = true;
+                  _updateMap();
+                },
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate:
+                      'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+                  userAgentPackageName: 'com.emergency108.app',
+                ),
+                PolylineLayer(polylines: _polylines),
+                MarkerLayer(markers: _markers),
+                const RichAttributionWidget(
+                  attributions: [TextSourceAttribution('© OpenStreetMap contributors')],
+                ),
+              ],
             ),
           ),
         ),
 
-        // 2. Action Bottom Sheet
         Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
+          top: 12,
+          left: 20,
+          right: 20,
           child: Container(
-            padding: const EdgeInsets.all(24),
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(30),
-                topRight: Radius.circular(30),
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: AppTheme.line),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.wifi_tethering_rounded,
+                  color: AppTheme.green,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Live mission · $status',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppTheme.ink,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.circle, color: AppTheme.green, size: 7),
+              ],
+            ),
+          ),
+        ),
+
+        // 2. Draggable mission sheet
+        DraggableScrollableSheet(
+          initialChildSize: 0.44,
+          minChildSize: 0.3,
+          maxChildSize: 0.74,
+          snap: true,
+          snapSizes: const [0.3, 0.44, 0.74],
+          builder: (context, scrollController) => Container(
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(28),
               ),
+              border: Border.all(color: AppTheme.line),
               boxShadow: [
                  BoxShadow(
-                   color: Colors.black.withOpacity(0.2),
-                   blurRadius: 20,
-                   spreadRadius: 5,
-                   offset: const Offset(0, -5),
+                   color: Colors.black.withOpacity(0.08),
+                   blurRadius: 16,
+                   offset: const Offset(0, -4),
                  )
               ],
             ),
-            child: Column(
+            child: SingleChildScrollView(
+              controller: scrollController,
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD4D4D8),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
                 // Header
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
                       "Active Mission",
-                      style: GoogleFonts.poppins(
+                      style: GoogleFonts.plusJakartaSans(
                          fontSize: 20,
                          fontWeight: FontWeight.bold,
                       ),
@@ -364,15 +400,14 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(
-                        color: Colors.amber.withOpacity(0.2),
+                        color: AppTheme.ink,
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: Colors.amber),
                       ),
                       child: Text(
                         status,
                         style: GoogleFonts.inter(
                           fontWeight: FontWeight.bold,
-                          color: Colors.amber[800],
+                          color: Colors.white,
                         ),
                       ),
                     ),
@@ -420,7 +455,11 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
                             }
                             return Text(
                               distText,
-                              style: GoogleFonts.inter(color: Colors.grey[600], fontSize: 13),
+                              style: GoogleFonts.inter(
+                                color: Colors.grey[600],
+                                fontSize: 13,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
                             );
                           }),
                         ],
@@ -441,27 +480,16 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
                           height: 42,
                           margin: const EdgeInsets.only(right: 8),
                           decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF4CAF50), Color(0xFF2E7D32)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
+                            color: AppTheme.ink,
                             shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.green.withOpacity(0.3),
-                                blurRadius: 10,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
                           ),
                           child: const Icon(Icons.call_rounded, color: Colors.white, size: 20),
                         ),
                       );
                     }),
-                    // Navigation Button — opens Google Maps to current destination
+                    // Open turn-by-turn directions without a Maps SDK key.
                     CircleAvatar(
-                      backgroundColor: Colors.blue,
+                      backgroundColor: AppTheme.ink,
                       child: IconButton(
                         icon: const Icon(Icons.navigation, color: Colors.white),
                         onPressed: _navDestination == null ? null : () async {
@@ -469,34 +497,28 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
                           final dest = _navDestination!;
                           final lat = dest.latitude;
                           final lng = dest.longitude;
-                          // Try Google Maps native app first, fall back to browser
-                          final nativeUri = Uri.parse(
-                              'google.navigation:q=$lat,$lng&mode=d');
-                          final webUri = Uri.parse(
-                              'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving');
-                          if (await canLaunchUrl(nativeUri)) {
-                            await launchUrl(nativeUri);
-                          } else {
-                            await launchUrl(webUri,
-                                mode: LaunchMode.externalApplication);
-                          }
+                          final uri = Uri.parse(
+                            'https://www.openstreetmap.org/directions?'
+                            'to=$lat%2C$lng',
+                          );
+                          await launchUrl(uri, mode: LaunchMode.externalApplication);
                         },
                       ),
                     ),
                   ],
                 ),
                 
-                const SizedBox(height: 30),
+                const SizedBox(height: 18),
                 
                 // Primary Action Button
                 ElevatedButton(
                   onPressed: widget.isLoading || status == 'COMPLETED' ? null : widget.onStatusUpdate,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: nextActionColor,
-                    disabledBackgroundColor: nextActionColor.withOpacity(0.6),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-                    elevation: 5,
+                    backgroundColor: AppTheme.ink,
+                    disabledBackgroundColor: const Color(0xFFD4D4D8),
+                    minimumSize: const Size.fromHeight(56),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    elevation: 0,
                   ),
                   child: widget.isLoading
                       ? const SizedBox(
@@ -519,6 +541,7 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
                 
                 // Cancel removed — driver must complete the mission once accepted
               ],
+              ),
             ),
           ),
         ),

@@ -12,7 +12,7 @@ class FCMNotificationService {
   factory FCMNotificationService() => _instance;
   FCMNotificationService._internal();
 
-  final FirebaseMessaging _firebaseMessaging = FirebaseMessaging.instance;
+  FirebaseMessaging get _firebaseMessaging => FirebaseMessaging.instance;
   final FlutterLocalNotificationsPlugin _localNotifications = FlutterLocalNotificationsPlugin();
 
   static const AndroidNotificationChannel _channel = AndroidNotificationChannel(
@@ -75,36 +75,46 @@ class FCMNotificationService {
 
   /// Setup foreground notification handler
   void setupForegroundHandler() {
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+    try {
+      FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       debugPrint('🔔 Foreground notification received');
       debugPrint('Title: ${message.notification?.title}');
       debugPrint('Body: ${message.notification?.body}');
       debugPrint('Data: ${message.data}');
 
       // Play local notification if we are in the foreground but the system doesn't show OS alerts
-      if (message.notification != null) {
-        _localNotifications.show(
-          message.hashCode,
-          message.notification?.title,
-          message.notification?.body,
-          NotificationDetails(
-            android: AndroidNotificationDetails(
-              _channel.id,
-              _channel.name,
-              channelDescription: _channel.description,
-              importance: _channel.importance,
-              priority: Priority.high,
-              icon: '@mipmap/ic_launcher',
-              playSound: true,
-              enableVibration: true,
-            ),
-          ),
-        );
-      }
+        if (message.notification != null) {
+          try {
+            _localNotifications.show(
+              message.hashCode,
+              message.notification?.title,
+              message.notification?.body,
+              NotificationDetails(
+                android: AndroidNotificationDetails(
+                  _channel.id,
+                  _channel.name,
+                  channelDescription: _channel.description,
+                  importance: _channel.importance,
+                  priority: Priority.high,
+                  icon: '@mipmap/ic_launcher',
+                  playSound: true,
+                  enableVibration: true,
+                ),
+              ),
+            );
+          } catch (error) {
+            debugPrint('Could not show foreground notification: $error');
+          }
+        }
 
-      // Broadcast to listeners (e.g. HomeScreen)
-      _foregroundMessageController.add(message);
-    });
+        // Broadcast to listeners (e.g. HomeScreen)
+        if (!_foregroundMessageController.isClosed) {
+          _foregroundMessageController.add(message);
+        }
+      });
+    } catch (error) {
+      debugPrint('Could not register foreground notification handler: $error');
+    }
   }
 
   /// Background message handler (must be top-level function)
@@ -139,8 +149,9 @@ class FCMNotificationService {
 
   /// Setup notification tap handler (when app is in background/terminated)
   void setupNotificationTapHandler(Function(Map<String, dynamic> data) onTap) {
-    // Handle notification tap when app was in background
-    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+    try {
+      // Handle notification tap when app was in background
+      FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
       debugPrint('🔔 Notification tapped (app in background)');
       debugPrint('Data: ${message.data}');
       // Persist tapped payload for resume safety then call onTap
@@ -149,10 +160,10 @@ class FCMNotificationService {
         if (message.data.isNotEmpty) local.saveActiveEmergency(Map<String, dynamic>.from(message.data));
       } catch (_) {}
       onTap(message.data);
-    });
+      });
 
-    // Handle notification tap when app was terminated
-    _firebaseMessaging.getInitialMessage().then((RemoteMessage? message) {
+      // Handle notification tap when app was terminated
+      _firebaseMessaging.getInitialMessage().then((RemoteMessage? message) {
       if (message != null) {
         debugPrint('🔔 Notification tapped (app was terminated)');
         debugPrint('Data: ${message.data}');
@@ -162,7 +173,12 @@ class FCMNotificationService {
         } catch (_) {}
         onTap(message.data);
       }
-    });
+      }).catchError((Object error) {
+        debugPrint('Could not read initial notification: $error');
+      });
+    } catch (error) {
+      debugPrint('Could not register notification tap handler: $error');
+    }
   }
 
   /// Refresh FCM token (call this periodically or when token changes)

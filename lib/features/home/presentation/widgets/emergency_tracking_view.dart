@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_phone_direct_caller/flutter_phone_direct_caller.dart';
-import '../../../../core/config/app_config.dart';
 import '../../../../core/theme/app_pallete.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/live_map_pin.dart';
 import '../../../location/data/map_repository.dart';
 
 class EmergencyTrackingView extends ConsumerStatefulWidget {
@@ -24,19 +27,16 @@ class EmergencyTrackingView extends ConsumerStatefulWidget {
 }
 
 class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
-  final Completer<GoogleMapController> _controller = Completer();
-  Set<Polyline> _polylines = {};
-  Set<Marker> _markers = {};
+  final MapController _controller = MapController();
+  List<Polyline> _polylines = [];
+  List<Marker> _markers = [];
   Timer? _debounceTimer;
   LatLng? _lastRouteDest;
   // Guard to prevent concurrent map update calls (each GPS tick fires didUpdateWidget)
   bool _isUpdatingMap = false;
 
   // Default to New Delhi
-  static const CameraPosition _kGooglePlex = CameraPosition(
-    target: LatLng(28.6139, 77.2090),
-    zoom: 14.4746,
-  );
+  bool _mapReady = false;
 
   @override
   void initState() {
@@ -152,36 +152,18 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
 
     // 2. Update Markers
     setState(() {
-      _markers = {
-        Marker(
-          markerId: const MarkerId('patient'),
-          position: patientLoc,
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
-          infoWindow: const InfoWindow(title: 'Your Location'),
-        ),
-        Marker(
-          markerId: const MarkerId('driver'),
-          position: driverLoc,
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
-          infoWindow: const InfoWindow(title: 'Ambulance'),
-        ),
+      _markers = [
+        _mapMarker(patientLoc, 'Your Location', Colors.red),
+        _mapMarker(driverLoc, 'Ambulance', Colors.green),
         if (hospitalLoc != null)
-          Marker(
-            markerId: const MarkerId('hospital'),
-            position: hospitalLoc,
-            icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueBlue),
-            infoWindow: InfoWindow(
-              title: widget.trackingData['hospitalName']?.toString() ?? 'Hospital',
-            ),
+          _mapMarker(
+            hospitalLoc,
+            widget.trackingData['hospitalName']?.toString() ?? 'Hospital',
+            Colors.blue,
           ),
-      };
+      ];
     });
-
-    // 3. Keep Camera Focused
-    final GoogleMapController controller = await _controller.future;
-    final List<LatLng> boundsPoints = [patientLoc, driverLoc, if (hospitalLoc != null) hospitalLoc];
-    LatLngBounds bounds = _boundsFromLatLngList(boundsPoints);
-    controller.animateCamera(CameraUpdate.newLatLngBounds(bounds, 100)); // 100 padding
+    if (_mapReady) _controller.move(routeDestination, 14);
 
     // Route fetch — debounced + cached.
     // Only calls the Directions API when the destination moves > 30 m,
@@ -200,55 +182,55 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
         final route = await ref.read(mapRepositoryProvider).getRouteCoordinates(
           driverLoc,
           routeDestination,
-          AppConfig.googleMapsApiKey,
         );
         if (mounted) {
           setState(() {
-            _polylines = {
+            _polylines = [
               Polyline(
-                polylineId: const PolylineId('route'),
                 points: route.isNotEmpty ? route : [driverLoc, routeDestination],
                 color: Colors.blue,
-                width: 5,
-                geodesic: true,
+                strokeWidth: 5,
               ),
-            };
+            ];
           });
         }
       } catch (e) {
         debugPrint('Route fetch error: $e');
         if (mounted) {
           setState(() {
-            _polylines = {
+            _polylines = [
               Polyline(
-                polylineId: const PolylineId('route'),
                 points: [driverLoc, routeDestination],
                 color: Colors.blue.withOpacity(0.5),
-                width: 4,
-                geodesic: true,
-                patterns: [PatternItem.dash(10), PatternItem.gap(8)],
+                strokeWidth: 4,
               )
-            };
+            ];
           });
         }
       }
     });
   }
   
-  LatLngBounds _boundsFromLatLngList(List<LatLng> list) {
-    double? x0, x1, y0, y1;
-    for (LatLng latLng in list) {
-      if (x0 == null) {
-        x0 = x1 = latLng.latitude;
-        y0 = y1 = latLng.longitude;
-      } else {
-        if (latLng.latitude > x1!) x1 = latLng.latitude;
-        if (latLng.latitude < x0) x0 = latLng.latitude;
-        if (latLng.longitude > y1!) y1 = latLng.longitude;
-        if (latLng.longitude < y0!) y0 = latLng.longitude;
-      }
-    }
-    return LatLngBounds(northeast: LatLng(x1!, y1!), southwest: LatLng(x0!, y0!));
+  Marker _mapMarker(LatLng point, String title, Color color) {
+    final type = title == 'Ambulance'
+        ? LiveMapPinType.ambulance
+        : color == Colors.blue
+            ? LiveMapPinType.hospital
+            : title == 'Your Location'
+                ? LiveMapPinType.user
+                : LiveMapPinType.emergency;
+    return Marker(
+      point: point,
+      width: type == LiveMapPinType.hospital ? 120 : 96,
+      height: 42,
+      child: Tooltip(
+        message: title,
+        child: LiveMapPin(
+          type: type,
+          label: type == LiveMapPinType.hospital ? title : null,
+        ),
+      ),
+    );
   }
 
   @override
@@ -274,19 +256,28 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
           child: SizedBox(
            height: MediaQuery.of(context).size.height,
            width: MediaQuery.of(context).size.width,
-           child: GoogleMap(
-              mapType: MapType.normal,
-              initialCameraPosition: _kGooglePlex,
-              myLocationEnabled: true, // Show blue dot for self
-              myLocationButtonEnabled: false, // Hide default button, we can add custom
-              zoomControlsEnabled: false, // Hide default zoom, cleaner UI
-              polylines: _polylines,
-              markers: _markers,
-              onMapCreated: (GoogleMapController controller) {
-                _controller.complete(controller);
-                // Trigger first map update once map is ready
-                _updateMap();
-              },
+           child: FlutterMap(
+              mapController: _controller,
+              options: MapOptions(
+                initialCenter: LatLng(20.5937, 78.9629),
+                initialZoom: 5,
+                onMapReady: () {
+                  _mapReady = true;
+                  _updateMap();
+                },
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate:
+                      'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+                  userAgentPackageName: 'com.emergency108.app',
+                ),
+                PolylineLayer(polylines: _polylines),
+                MarkerLayer(markers: _markers),
+                const RichAttributionWidget(
+                  attributions: [TextSourceAttribution('© OpenStreetMap contributors')],
+                ),
+              ],
             ),
           ),
         ),
@@ -295,12 +286,42 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
         Positioned(
           top: 40,
           left: 20,
-          child: CircleAvatar(
-             backgroundColor: Colors.white,
-             child: IconButton(
-                icon: const Icon(Icons.arrow_back, color: Colors.black),
-                onPressed: widget.onCancel, // Or Navigate Back
-             ),
+          right: 20,
+          child: Container(
+            height: 48,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: AppTheme.line),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Cancel emergency',
+                  onPressed: widget.onCancel,
+                  icon: const Icon(Icons.close_rounded, color: AppTheme.ink),
+                ),
+                Expanded(
+                  child: Text(
+                    status == 'COMPLETED'
+                        ? 'Emergency resolved'
+                        : 'En route · Live tracking',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppTheme.ink,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(right: 14),
+                  child: Icon(Icons.wifi_tethering_rounded,
+                      color: AppTheme.green, size: 18),
+                ),
+              ],
+            ),
           ),
         ),
 
@@ -415,8 +436,9 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
                             label: const Text('Cancel Emergency', style: TextStyle(color: Colors.red)),
                             style: OutlinedButton.styleFrom(
                               side: const BorderSide(color: Colors.red),
+                              minimumSize: const Size.fromHeight(56),
                               padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                             ),
                           ),
                         ),
@@ -479,7 +501,11 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
             Text(
               '$distStr  ·  ETA: $eta min',
               style: GoogleFonts.inter(
-                  color: Colors.green, fontWeight: FontWeight.w700, fontSize: 13),
+                color: Colors.green,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ]);
         }
@@ -487,7 +513,12 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
           const Icon(Icons.access_time_filled, size: 14, color: Colors.green),
           const SizedBox(width: 4),
           Text('ETA: $eta mins',
-            style: GoogleFonts.inter(color: Colors.green, fontWeight: FontWeight.w700, fontSize: 14)),
+            style: GoogleFonts.inter(
+              color: Colors.green,
+              fontWeight: FontWeight.w700,
+              fontSize: 14,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            )),
         ]);
     }
   }
