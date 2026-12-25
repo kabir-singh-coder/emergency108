@@ -8,7 +8,7 @@ class AppConfig {
   /// Base URL for the Spring Boot REST API (includes /api suffix)
   static const String backendUrl = String.fromEnvironment(
     'BACKEND_URL',
-    defaultValue: 'https://emergency-dispatch-system-x11l.onrender.com/api',
+    defaultValue: 'https://onrender.com',
   );
 
   /// Base URL for WebSocket connections (no /api suffix).
