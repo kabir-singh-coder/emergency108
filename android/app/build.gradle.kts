@@ -10,7 +10,7 @@ if (file("google-services.json").isFile) {
 }
 
 android {
-    namespace = "com.emergency.emergency108_app"
+    namespace = "com.emergency.emergency108"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = "29.0.14206865"
 
@@ -25,7 +25,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.emergency.emergency108_app"
+        applicationId = "com.emergency.emergency108"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
