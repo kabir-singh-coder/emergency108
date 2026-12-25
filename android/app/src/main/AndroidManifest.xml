@@ -1,5 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.emergency.emergency108_app">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Background location required for Helping Hand persistent tracking (Android 10+) -->
@@ -15,7 +14,7 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application
-        android:label="emergency108_app"
+        android:label="Emergency 108"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
