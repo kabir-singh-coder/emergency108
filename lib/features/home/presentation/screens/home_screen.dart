@@ -70,6 +70,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
   bool _isRestoringEmergency = true;
   bool _isCreatingEmergency = false;
   bool _isManualDispatching = false;
+  bool _gpsReady = false;
   int _helpingHandRefreshVersion = 0;
   StompClient? _trackingStompClient;
   // Location service stream — automatically cancels emergency if GPS is disabled
@@ -80,6 +81,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadContacts();
+    unawaited(_refreshGpsStatus());
     _checkProfileStatus();
     unawaited(_restoreActiveEmergencySession());
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -92,10 +94,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
 
     // Listen for GPS being turned off while user has an active emergency.
     _locationServiceSubscription = Geolocator.getServiceStatusStream().listen((status) {
+      unawaited(_refreshGpsStatus());
       if (status == ServiceStatus.disabled && _isEmergencyActive && mounted) {
         _handleLocationServiceDisabled();
       }
     });
+  }
+
+  Future<void> _refreshGpsStatus() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      final available = await Geolocator.isLocationServiceEnabled() &&
+          (permission == LocationPermission.whileInUse ||
+              permission == LocationPermission.always);
+      if (mounted) setState(() => _gpsReady = available);
+    } catch (error) {
+      debugPrint('Could not read GPS readiness: $error');
+    }
   }
 
   @override
@@ -1353,12 +1368,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      extendBodyBehindAppBar: true, // Allow gradient to show through
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: AppTheme.backgroundGradient,
-        ),
-        child: SafeArea( // Ensure content is safe
+      backgroundColor: AppTheme.canvas,
+      body: SafeArea(
           child: Column(
             children: [
                _buildCustomAppBar(),
@@ -1368,19 +1379,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
                   children: [
                     // TAB 0: Home (SOS)
                     AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 400),
+                      duration: const Duration(milliseconds: 280),
                       switchInCurve: Curves.easeOutCubic,
                       switchOutCurve: Curves.easeInCubic,
                       child: _isEmergencyActive
                         ? _buildActiveState()
                         : _isRestoringEmergency
                             ? const Center(
-                                child: CircularProgressIndicator(color: AppPallete.primary),
+                                child: CircularProgressIndicator(color: AppTheme.ink),
                               )
-                        : SosActivationButton(
-                            key: const ValueKey('sos_btn'),
-                            onEmergencyTriggered: _createEmergency,
-                          ),
+                        : _buildHomeDashboard(),
                     ),
                     
                     // TAB 1: AI Assistant
@@ -1394,92 +1402,256 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
               _buildCustomBottomNav(),
             ],
           ),
-        ),
       ),
     );
   }
 
   Widget _buildCustomAppBar() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10.0),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // Profile Icon (Top Left)
-          GestureDetector(
-            onTap: () => context.push('/profile'),
-            child: CircleAvatar(
-              radius: 24,
-              backgroundColor: AppPallete.primary.withOpacity(0.1),
-              // TODO: Fetch image from user preferences if available
-              child: const Icon(Icons.person, color: AppPallete.primary, size: 28),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: AppTheme.line),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: _gpsReady
+                        ? AppTheme.green
+                        : const Color(0xFFA1A1AA),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  _gpsReady ? 'GPS ready' : 'GPS off',
+                  style: const TextStyle(
+                    color: AppTheme.ink,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
-          
-          // App Title (Top Center)
-          Text(
-            'emergency108',
-            style: GoogleFonts.poppins(
-              fontSize: 20,
-              fontWeight: FontWeight.w600,
-              color: AppPallete.primary, // Red text for light theme
-            ),
-          ),
-          
-          // Custom Menu Icon (Top Right)
-          PopupMenuButton<String>(
-            color: Colors.white,
-            offset: const Offset(0, 50),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                   _buildHollowDot(),
-                   const SizedBox(height: 3),
-                   _buildHollowDot(),
-                   const SizedBox(height: 3),
-                   _buildHollowDot(),
-                ],
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'EMERGENCY 108',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: AppTheme.ink,
+                  ),
+                ),
               ),
             ),
-            itemBuilder: (context) => [
-               const PopupMenuItem(value: 'contacts', child: Text('Emergency Contacts')),
-               const PopupMenuItem(value: 'hospitals', child: Text('Nearby Hospitals')),
-               const PopupMenuItem(value: 'settings', child: Text('Settings')),
-               const PopupMenuItem(value: 'about', child: Text('About')),
-               const PopupMenuItem(value: 'logout', child: Text('Logout')),
-            ],
+          ),
+          TextButton(
+            onPressed: () => context.push('/profile'),
+            style: TextButton.styleFrom(
+              foregroundColor: AppTheme.ink,
+              backgroundColor: AppTheme.surface,
+              side: const BorderSide(color: AppTheme.line),
+              shape: const StadiumBorder(),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            ),
+            child: const Text(
+              'Medical ID',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'More options',
+            color: AppTheme.surface,
             onSelected: (value) async {
-               if (value == 'contacts') {
-                 _showEmergencyContactsDialog();
-               } else if (value == 'settings') {
-                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
-               } else if (value == 'hospitals') {
-                 context.push('/nearby-hospitals');
-                       } else if (value == 'about') {
-                         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AboutScreen()));
-               } else if (value == 'logout') {
-                 final prefs = await SharedPreferences.getInstance();
-                 await prefs.clear(); // Clear all data (token, profile, role)
-                 if (context.mounted) context.go('/login');
-               }
+              switch (value) {
+                case 'contacts':
+                  _showEmergencyContactsDialog();
+                  break;
+                case 'hospitals':
+                  context.push('/nearby-hospitals');
+                  break;
+                case 'settings':
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                  );
+                  break;
+                case 'about':
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const AboutScreen()),
+                  );
+                  break;
+                case 'logout':
+                  final prefs = await SharedPreferences.getInstance();
+                  await prefs.clear();
+                  if (context.mounted) context.go('/login');
+                  break;
+              }
             },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'contacts', child: Text('Emergency contacts')),
+              PopupMenuItem(value: 'hospitals', child: Text('Nearby hospitals')),
+              PopupMenuItem(value: 'settings', child: Text('Settings')),
+              PopupMenuItem(value: 'about', child: Text('About')),
+              PopupMenuItem(value: 'logout', child: Text('Log out')),
+            ],
           ),
         ],
       ),
     );
   }
-  
-  Widget _buildHollowDot() {
-    return Container(
-      width: 6,
-      height: 6,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: AppPallete.primary, width: 1.5), // Red dots
-        color: Colors.transparent,
+
+  Widget _buildHomeDashboard() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Help is one tap away.',
+            style: GoogleFonts.plusJakartaSans(
+              color: AppTheme.ink,
+              fontSize: 23,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.6,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Hold SOS to alert emergency services.',
+            style: TextStyle(color: Color(0xFF71717A), fontSize: 13),
+          ),
+          const SizedBox(height: 10),
+          Center(
+            child: SosActivationButton(
+              key: const ValueKey('sos_btn'),
+              onEmergencyTriggered: _createEmergency,
+            ),
+          ),
+          const SizedBox(height: 18),
+          _buildDashboardCard(
+            title: 'Nearby hospitals',
+            subtitle: 'Live facilities within 5 km',
+            icon: Icons.local_hospital_outlined,
+            trailing: const Icon(Icons.arrow_forward_rounded, size: 20),
+            onTap: () => context.push('/nearby-hospitals'),
+            prominent: true,
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _buildDashboardCard(
+                  title: 'Helping Hand',
+                  subtitle: 'Offer nearby support',
+                  icon: Icons.volunteer_activism_outlined,
+                  onTap: () => setState(() => _currentIndex = 2),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildDashboardCard(
+                  title: 'Ambulance mode',
+                  subtitle: 'Driver dispatch',
+                  icon: Icons.local_shipping_outlined,
+                  onTap: () => context.push('/driver-home'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _buildDashboardCard(
+            title: 'Emergency contacts',
+            subtitle: '${_emergencyContacts.length} saved',
+            icon: Icons.contact_phone_outlined,
+            onTap: _showEmergencyContactsDialog,
+          ),
+          const SizedBox(height: 10),
+          _buildDashboardCard(
+            title: 'SOS history',
+            subtitle: 'Review recent requests',
+            icon: Icons.history_rounded,
+            onTap: () => context.push('/sos-history'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDashboardCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required VoidCallback onTap,
+    Widget? trailing,
+    bool prominent = false,
+  }) {
+    return Material(
+      color: AppTheme.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 76),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppTheme.line),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 22, color: AppTheme.ink),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppTheme.ink,
+                        fontWeight: FontWeight.w700,
+                        fontSize: prominent ? 15 : 13,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF71717A),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (trailing != null) ...[
+                const SizedBox(width: 8),
+                trailing,
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1492,13 +1664,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
         decoration: BoxDecoration(
           color: Colors.white, // Solid white bottom nav instead of glassy
           borderRadius: BorderRadius.circular(30),
-          boxShadow: [
-             BoxShadow(
-               color: Colors.black.withValues(alpha: 0.1),
-               blurRadius: 10,
-               offset: const Offset(0, 5),
-             ),
-          ],
+          border: Border.all(color: AppTheme.line),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -1519,32 +1685,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          // Red Glossy Gradient Icon
-          ShaderMask(
-            shaderCallback: (Rect bounds) {
-              return const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0xFFFF5F6D), // Glossy Top
-                  Color(0xFFC70039), // Glossy Bottom
-                ],
-              ).createShader(bounds);
-            },
-            child: Icon(
-              icon,
-              size: isSelected ? 32 : 28,
-              color: Colors.white, // Color is ignored by ShaderMask but required
-            ),
+          Icon(
+            icon,
+            size: 23,
+            color: isSelected ? AppTheme.ink : const Color(0xFF71717A),
           ),
           if (isSelected)
             Container(
-              margin: const EdgeInsets.only(top: 4),
-              width: 4,
-              height: 4,
+              margin: const EdgeInsets.only(top: 3),
+              width: 16,
+              height: 2,
               decoration: const BoxDecoration(
-                color: Color(0xFFC70039),
-                shape: BoxShape.circle,
+                color: AppTheme.primaryRed,
+                borderRadius: BorderRadius.all(Radius.circular(2)),
               ),
             )
         ],

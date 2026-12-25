@@ -6,6 +6,7 @@ import 'package:emergency108_app/features/profile/data/profile_repository.dart';
 import 'package:emergency108_app/features/location/presentation/screens/location_permission_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -17,7 +18,10 @@ class ProfileScreen extends ConsumerStatefulWidget {
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _addressController = TextEditingController();
+  final TextEditingController _allergiesController = TextEditingController();
+  final TextEditingController _conditionsController = TextEditingController();
   String _selectedGender = 'Male';
+  String _emergencyContact = '';
   DateTime? _selectedDOB;
   String _selectedBloodGroup = 'Select';
   bool _isLoading = false;
@@ -46,10 +50,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _loadProfileData() async {
     final profile = await ref.read(profileRepositoryProvider).getUserProfile();
     final name = profile['name'] ?? '';
+    if (!mounted) return;
     if (name.isNotEmpty) {
       setState(() {
         _nameController.text = name;
         _addressController.text = profile['address'] ?? '';
+        _allergiesController.text = profile['allergies'] ?? '';
+        _conditionsController.text = profile['conditions'] ?? '';
+        _emergencyContact = profile['emergencyContact'] ?? '';
         _selectedGender = profile['gender'] ?? 'Male';
         final dobStr = profile['dob'];
         if (dobStr != null && dobStr.isNotEmpty) {
@@ -61,6 +69,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         _isProfileComplete = true;
         _isEditing = false;
       });
+    } else {
+      setState(() {
+        _allergiesController.text = profile['allergies'] ?? '';
+        _conditionsController.text = profile['conditions'] ?? '';
+        _emergencyContact = profile['emergencyContact'] ?? '';
+      });
     }
   }
 
@@ -68,7 +82,59 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   void dispose() {
     _nameController.dispose();
     _addressController.dispose();
+    _allergiesController.dispose();
+    _conditionsController.dispose();
     super.dispose();
+  }
+
+  Future<void> _selectEmergencyContact() async {
+    try {
+      if (!await FlutterContacts.requestPermission()) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Allow contacts access to choose a contact.')),
+        );
+        return;
+      }
+      final contacts = await FlutterContacts.getContacts(withProperties: true);
+      if (!mounted) return;
+      final selected = await showModalBottomSheet<Contact>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: ListView.builder(
+            itemCount: contacts.length,
+            itemBuilder: (context, index) {
+              final contact = contacts[index];
+              final number = contact.phones.isEmpty
+                  ? 'No phone number'
+                  : contact.phones.first.number;
+              return ListTile(
+                title: Text(contact.displayName),
+                subtitle: Text(number),
+                onTap: () => Navigator.pop(context, contact),
+              );
+            },
+          ),
+        ),
+      );
+      if (selected == null || !mounted) return;
+      if (selected.phones.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('That contact has no phone number.')),
+        );
+        return;
+      }
+      setState(() {
+        _emergencyContact =
+            '${selected.displayName} · ${selected.phones.first.number}';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open contacts: $error')),
+      );
+    }
   }
 
   Future<void> _selectDate(BuildContext context) async {
@@ -142,6 +208,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         dateOfBirth: dobString,
         age: age,
         bloodGroup: _selectedBloodGroup != 'Select' ? _selectedBloodGroup : null,
+        allergies: _allergiesController.text.trim(),
+        conditions: _conditionsController.text.trim(),
+        emergencyContact: _emergencyContact,
       );
       
       if (!mounted) return;
@@ -522,35 +591,79 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                 ),
                 
-                const SizedBox(height: 50),
+                const SizedBox(height: 24),
+                TextField(
+                  controller: _allergiesController,
+                  enabled: _isEditing,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Allergies',
+                    hintText: 'List known allergies, if any',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _conditionsController,
+                  enabled: _isEditing,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Medical conditions',
+                    hintText: 'Conditions responders should know',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Emergency contact',
+                    style: GoogleFonts.inter(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.ink,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _isEditing ? _selectEmergencyContact : null,
+                  icon: const Icon(Icons.person_add_alt_1_rounded),
+                  label: Text(
+                    _emergencyContact.isEmpty
+                        ? 'Choose from contacts'
+                        : _emergencyContact,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.ink,
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 16,
+                    ),
+                    side: const BorderSide(color: AppTheme.line),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 32),
                 
                 // Save Details Button (only shown if editing)
                 if (_isEditing)
-                  Center(
-                  child: GestureDetector(
-                    onTap: _isLoading ? null : _saveDetails,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 50,
-                        vertical: 14,
-                      ),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: _isLoading
-                              ? [Colors.grey, Colors.grey]
-                              : const [
-                                  Color(0xFFF5E5E5),
-                                  Color(0xFFE60D11),
-                                  Color(0xFFC80000),
-                                  Color(0xFFE21F22),
-                                  Color(0xFFF5E5E5),
-                                ],
-                          stops: const [0.0, 0.25, 0.5, 0.75, 1.0],
+                  SizedBox(
+                    height: 56,
+                    child: ElevatedButton(
+                      onPressed: _isLoading ? null : _saveDetails,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.ink,
+                        disabledBackgroundColor: const Color(0xFFD4D4D8),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
                         ),
-                        borderRadius: BorderRadius.circular(30),
-                        border: Border.all(color: Colors.black, width: 2),
                       ),
                       child: _isLoading
                           ? const SizedBox(
@@ -561,17 +674,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 color: Colors.white,
                               ),
                             )
-                          : Text(
-                              'Save Details',
-                              style: GoogleFonts.inter(
-                                fontSize: 20,
+                          : const Text(
+                              'Save Medical ID',
+                              style: TextStyle(
                                 fontWeight: FontWeight.w700,
-                                color: Colors.white,
+                                fontSize: 16,
                               ),
                             ),
                     ),
                   ),
-                ),
                 
                 const SizedBox(height: 40),
               ],

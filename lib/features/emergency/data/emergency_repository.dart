@@ -335,6 +335,22 @@ class EmergencyRepository {
     }
   }
 
+  Future<List<Map<String, dynamic>>> getEmergencyHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final history = prefs.getStringList(_historyKey) ?? [];
+    final records = <Map<String, dynamic>>[];
+    for (final entry in history) {
+      try {
+        records.add(Map<String, dynamic>.from(jsonDecode(entry) as Map));
+      } on FormatException catch (error) {
+        debugPrint('Skipping invalid local emergency history entry: $error');
+      } on TypeError catch (error) {
+        debugPrint('Skipping malformed local emergency history entry: $error');
+      }
+    }
+    return records;
+  }
+
   Future<String> _getToken() async {
     final token = await AuthSessionService().readAuthToken();
     if (token == null) throw Exception('Auth Token not found');

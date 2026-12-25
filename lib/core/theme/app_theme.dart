@@ -3,70 +3,78 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
-  // Brand Colors (Figma Design)
-  static const Color primaryRed = Color(0xFFFF2B2B); // Electric Red
-  static const Color gradientStart = Color(0xFFFFEAEA); // Very light electric rose
-  static const Color gradientEnd = Color(0xFFFFFFFF); // Pure White
-  static const Color white = Colors.white;
-  static const Color black = Colors.black;
+  static const Color primaryRed = Color(0xFFFF2B2B);
+  static const Color canvas = Color(0xFFF6F7F9);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color ink = Color(0xFF09090B);
+  static const Color black = ink;
+  static const Color line = Color(0xFFE4E4E7);
+  static const Color green = Color(0xFF059669);
 
   static const LinearGradient backgroundGradient = LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [
-      Color(0xFFFFD2D2), // 0% - Vibrant light electric rose
-      Color(0xFFFFF2F2), // 40% - Soft transition
-      Color(0xFFFFFFFF), // 100% - Pure White
-    ],
-    stops: [0.0, 0.4, 1.0],
+    colors: [canvas, canvas],
   );
 
   static ThemeData get lightTheme {
+    final textTheme = GoogleFonts.plusJakartaSansTextTheme();
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
-      scaffoldBackgroundColor: Colors.transparent, // Important for gradient background
-      primaryColor: primaryRed,
+      scaffoldBackgroundColor: canvas,
+      primaryColor: ink,
       colorScheme: ColorScheme.light(
-        primary: primaryRed,
-        secondary: gradientEnd,
-        surface: white,
-        onPrimary: white,
-        onSurface: black,
+        primary: ink,
+        secondary: primaryRed,
+        surface: surface,
+        onPrimary: surface,
+        onSurface: ink,
       ),
-
-      // Smooth page transitions — use Cupertino (slide) for natural feel on all platforms
+      textTheme: textTheme.copyWith(
+        bodyLarge: GoogleFonts.inter(fontSize: 16, color: ink),
+        bodyMedium: GoogleFonts.inter(fontSize: 14, color: ink),
+        labelLarge: GoogleFonts.plusJakartaSans(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: surface,
+        ),
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: canvas,
+        foregroundColor: ink,
+        elevation: 0,
+        centerTitle: false,
+        surfaceTintColor: Colors.transparent,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: surface,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: line),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: line),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: ink, width: 1.5),
+        ),
+      ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.android: CupertinoPageTransitionsBuilder(),
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
         },
       ),
-      
-      // Typography
-      textTheme: TextTheme(
-        displayLarge: GoogleFonts.poppins(
-            fontSize: 28, fontWeight: FontWeight.bold, color: black),
-        displayMedium: GoogleFonts.poppins(
-            fontSize: 24, fontWeight: FontWeight.w600, color: black),
-        bodyLarge: GoogleFonts.inter(
-            fontSize: 16, fontWeight: FontWeight.normal, color: black),
-        bodyMedium: GoogleFonts.inter(
-            fontSize: 14, fontWeight: FontWeight.normal, color: Colors.black87),
-        labelLarge: GoogleFonts.inter( // Button text
-            fontSize: 16, fontWeight: FontWeight.bold, color: white),
-      ),
-
-      // Button Theme
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: primaryRed,
-          foregroundColor: white,
+          backgroundColor: ink,
+          foregroundColor: surface,
           minimumSize: const Size(double.infinity, 56),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(30),
-          ),
-          elevation: 5,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          elevation: 0,
         ),
       ),
     );

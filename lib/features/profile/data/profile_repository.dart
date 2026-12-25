@@ -23,6 +23,9 @@ class ProfileRepository {
     required int age,
     String? email,
     String? bloodGroup,
+    String? allergies,
+    String? conditions,
+    String? emergencyContact,
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -35,6 +38,13 @@ class ProfileRepository {
       if (email != null) await prefs.setString('user_email', email);
       if (bloodGroup != null) {
         await prefs.setString('user_blood_group', bloodGroup);
+      }
+      if (allergies != null) await prefs.setString('user_allergies', allergies);
+      if (conditions != null) {
+        await prefs.setString('user_conditions', conditions);
+      }
+      if (emergencyContact != null) {
+        await prefs.setString('user_emergency_contact', emergencyContact);
       }
 
       final token = await AuthSessionService().readAuthToken();
@@ -58,6 +68,9 @@ class ProfileRepository {
           if (email != null && email.isNotEmpty) 'email': email,
           if (bloodGroup != null && bloodGroup.isNotEmpty && bloodGroup != 'Select') 
             'bloodGroup': bloodGroup,
+          if (allergies != null) 'allergies': allergies,
+          if (conditions != null) 'conditions': conditions,
+          if (emergencyContact != null) 'emergencyContact': emergencyContact,
         },
         options: Options(
           headers: {'Authorization': 'Bearer $token'},
@@ -83,6 +96,9 @@ class ProfileRepository {
       'gender': prefs.getString('user_gender') ?? 'Male',
       'dob': prefs.getString('user_dob') ?? '',
       'bloodGroup': prefs.getString('user_blood_group') ?? 'Select',
+      'allergies': prefs.getString('user_allergies') ?? '',
+      'conditions': prefs.getString('user_conditions') ?? '',
+      'emergencyContact': prefs.getString('user_emergency_contact') ?? '',
     };
   }
 

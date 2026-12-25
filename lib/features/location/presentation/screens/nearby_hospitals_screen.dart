@@ -1,9 +1,12 @@
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../../core/theme/app_theme.dart';
 import '../../data/hospital_model.dart';
 import '../../data/map_repository.dart';
 
@@ -21,6 +24,9 @@ class _NearbyHospitalsScreenState extends ConsumerState<NearbyHospitalsScreen> {
   bool _isLoading = true;
   bool _isOffline = false;
   String? _error;
+  final MapController _mapController = MapController();
+  HospitalModel? _selectedHospital;
+  List<LatLng> _route = [];
 
   @override
   void initState() {
@@ -75,6 +81,20 @@ class _NearbyHospitalsScreenState extends ConsumerState<NearbyHospitalsScreen> {
     }
   }
 
+  Future<void> _selectHospital(HospitalModel hospital) async {
+    final position = _position;
+    if (position == null) return;
+    setState(() {
+      _selectedHospital = hospital;
+      _route = [];
+    });
+    final route = await ref.read(mapRepositoryProvider).getRouteCoordinates(
+          LatLng(position.latitude, position.longitude),
+          LatLng(hospital.latitude, hospital.longitude),
+        );
+    if (mounted) setState(() => _route = route);
+  }
+
   @override
   Widget build(BuildContext context) {
     final center = _position == null
@@ -85,20 +105,22 @@ class _NearbyHospitalsScreenState extends ConsumerState<NearbyHospitalsScreen> {
         Marker(
           point: center,
           width: 48,
-          height: 54,
+          height: 48,
           child: const Tooltip(
             message: 'Your location',
-            child: Icon(Icons.my_location, color: Colors.blue, size: 38),
+            child: _UserMapPin(),
           ),
         ),
       ..._hospitals.map(
         (hospital) => Marker(
           point: LatLng(hospital.latitude, hospital.longitude),
-          width: 48,
-          height: 54,
+          width: 112,
+          height: 46,
           child: Tooltip(
             message: hospital.name,
-            child: const Icon(Icons.local_hospital, color: Colors.red, size: 40),
+            child: _HospitalMapPin(
+              selected: hospital.id == _selectedHospital?.id,
+            ),
           ),
         ),
       ),
@@ -106,7 +128,7 @@ class _NearbyHospitalsScreenState extends ConsumerState<NearbyHospitalsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Nearby Hospitals'),
+        title: const Text('Nearby care'),
         actions: [
           IconButton(
             onPressed: _isLoading ? null : _loadHospitals,
@@ -116,22 +138,53 @@ class _NearbyHospitalsScreenState extends ConsumerState<NearbyHospitalsScreen> {
         ],
       ),
       body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 300,
-            child: FlutterMap(
-              key: ValueKey(center),
-              options: MapOptions(initialCenter: center, initialZoom: 12),
-              children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.emergency.emergency108',
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Text(
+              'Hospitals and clinics near you',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: AppTheme.ink,
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: SizedBox(
+                height: 280,
+                child: FlutterMap(
+                  mapController: _mapController,
+                  key: ValueKey(center),
+                  options: MapOptions(initialCenter: center, initialZoom: 12),
+                  children: [
+                    TileLayer(
+                      urlTemplate:
+                          'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+                      userAgentPackageName: 'com.emergency108.app',
+                    ),
+                    if (_route.length > 1)
+                      PolylineLayer(
+                        polylines: [
+                          Polyline(
+                            points: _route,
+                            color: AppTheme.primaryRed,
+                            strokeWidth: 4,
+                          ),
+                        ],
+                      ),
+                    MarkerLayer(markers: markers),
+                    const RichAttributionWidget(
+                      attributions: [
+                        TextSourceAttribution('© OpenStreetMap contributors'),
+                      ],
+                    ),
+                  ],
                 ),
-                MarkerLayer(markers: markers),
-                const RichAttributionWidget(
-                  attributions: [TextSourceAttribution('© OpenStreetMap contributors')],
-                ),
-              ],
+              ),
             ),
           ),
           if (_isOffline)
@@ -160,17 +213,38 @@ class _NearbyHospitalsScreenState extends ConsumerState<NearbyHospitalsScreen> {
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final hospital = _hospitals[index];
+                      final selected = hospital.id == _selectedHospital?.id;
                       return ListTile(
-                        leading: const CircleAvatar(
-                          child: Icon(Icons.local_hospital),
+                        selected: selected,
+                        selectedTileColor: const Color(0xFFFFF1F1),
+                        onTap: () => _selectHospital(hospital),
+                        leading: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFFFEEEE),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.add_rounded,
+                            color: AppTheme.primaryRed,
+                          ),
                         ),
-                        title: Text(hospital.name),
+                        title: Text(
+                          hospital.name,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
                         subtitle: Text(
                           hospital.address ?? 'OpenStreetMap facility',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                         trailing: Text(
                           '${hospital.distanceKm.toStringAsFixed(1)} km',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
                         ),
                       );
                     },
@@ -180,4 +254,58 @@ class _NearbyHospitalsScreenState extends ConsumerState<NearbyHospitalsScreen> {
       ),
     );
   }
+}
+
+class _UserMapPin extends StatelessWidget {
+  const _UserMapPin();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          color: const Color(0x332563EB),
+          shape: BoxShape.circle,
+          border: Border.all(color: const Color(0xFF2563EB), width: 2),
+        ),
+        child: const Center(
+          child: CircleAvatar(
+            radius: 6,
+            backgroundColor: Color(0xFF2563EB),
+          ),
+        ),
+      );
+}
+
+class _HospitalMapPin extends StatelessWidget {
+  final bool selected;
+
+  const _HospitalMapPin({required this.selected});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppTheme.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected ? AppTheme.primaryRed : AppTheme.line,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.add_rounded, color: AppTheme.primaryRed, size: 16),
+            SizedBox(width: 4),
+            Text(
+              'CARE',
+              style: TextStyle(
+                color: AppTheme.ink,
+                fontSize: 9,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.6,
+              ),
+            ),
+          ],
+        ),
+      );
 }

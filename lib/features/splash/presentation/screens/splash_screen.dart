@@ -1,11 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/config/app_config.dart';
 import '../../../../core/services/auth_session_service.dart';
-import '../../../../core/theme/app_pallete.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -17,13 +18,7 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
-  late Animation<double> _opacityAnimation;
-  static const Duration _minimumSplashDuration = Duration(milliseconds: 800);
-
-  // FIX: pre-computed opaque equivalents of AppPallete.error.withOpacity(x)
-  // so AnimatedBuilder doesn't allocate new Color objects on every frame.
-  static const Color _logoBackground = Color(0x1ACF6679); // error @ 10%
-  static const Color _logoGlow      = Color(0x66CF6679); // error @ 40%
+  static const Duration _minimumSplashDuration = Duration(milliseconds: 2200);
 
   @override
   void initState() {
@@ -31,16 +26,12 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     
     // Animation Setup
     _controller = AnimationController(
-       duration: const Duration(milliseconds: 1400),
+       duration: _minimumSplashDuration,
        vsync: this,
     );
 
     _scaleAnimation = Tween<double>(begin: 0.5, end: 1.2).animate(
       CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
-    );
-
-    _opacityAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeIn),
     );
 
     _controller.forward();
@@ -76,7 +67,6 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     if (kDebugMode) {
       debugPrint('==========================================');
       debugPrint('SPLASH DEBUG:');
-      debugPrint('Token: $token');
       debugPrint('Raw Role: ${prefs.getString("user_role")}');
       debugPrint('Normalized Role: $roleString');
       debugPrint('Profile Complete: $isProfileComplete');
@@ -124,66 +114,128 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black, // Dark Theme bg
-      body: Center(
-        child: AnimatedBuilder(
-          animation: _controller,
-          builder: (context, child) {
-            return Opacity(
-              opacity: _opacityAnimation.value,
-              child: Transform.scale(
-                scale: _scaleAnimation.value,
+      backgroundColor: const Color(0xFF09090B),
+      body: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final progress = _controller.value;
+          final textOpacity = Curves.easeOut.transform(
+            ((progress - 0.2) / 0.45).clamp(0.0, 1.0).toDouble(),
+          );
+          final subtitleOpacity = Curves.easeOut.transform(
+            ((progress - 0.42) / 0.35).clamp(0.0, 1.0).toDouble(),
+          );
+          final slide = (1 - textOpacity) * 18;
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              Center(
+                child: SizedBox(
+                  width: 200,
+                  height: 200,
+                  child: CustomPaint(
+                    painter: _PulsePainter(progress),
+                  ),
+                ),
+              ),
+              Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Logo Container
-                    Container(
-                      height: 120,
-                      width: 120,
-                      decoration: const BoxDecoration(
-                        color: _logoBackground,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: _logoGlow,
-                            blurRadius: 30,
-                            spreadRadius: 10,
+                    ScaleTransition(
+                      scale: _scaleAnimation,
+                      child: Container(
+                        width: 72,
+                        height: 72,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(22),
+                        ),
+                        child: const Center(
+                          child: Icon(
+                            Icons.add_rounded,
+                            color: AppTheme.primaryRed,
+                            size: 56,
+                            weight: 900,
                           ),
-                        ],
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.medical_services_rounded,
-                          size: 60,
-                          color: AppPallete.error,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'Emergency 108',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.5,
+                    const SizedBox(height: 28),
+                    Opacity(
+                      opacity: textOpacity,
+                      child: Transform.translate(
+                        offset: Offset(0, slide),
+                        child: Text(
+                          'EMERGENCY 108',
+                          style: GoogleFonts.plusJakartaSans(
+                            color: Colors.white,
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.8,
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Saving Lives, Faster.',
-                      style: TextStyle(
-                        color: AppPallete.grey,
-                        fontSize: 14,
+                    Opacity(
+                      opacity: subtitleOpacity,
+                      child: Text(
+                        'RAPID MEDICAL DISPATCH  •  INDIA',
+                        style: GoogleFonts.inter(
+                          color: const Color(0xFFA1A1AA),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 1.8,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-            );
-          },
-        ),
+              Positioned(
+                left: 32,
+                right: 32,
+                bottom: 56,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 3,
+                    backgroundColor: const Color(0xFF27272A),
+                    valueColor:
+                        const AlwaysStoppedAnimation(AppTheme.primaryRed),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
+}
+
+class _PulsePainter extends CustomPainter {
+  final double progress;
+
+  const _PulsePainter(this.progress);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    for (var index = 0; index < 2; index++) {
+      final phase = (progress + index * 0.38) % 1;
+      final radius = 30 + phase * 70;
+      final paint = Paint()
+        ..color = AppTheme.primaryRed.withOpacity((1 - phase) * 0.6)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2;
+      canvas.drawCircle(center, radius, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PulsePainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }

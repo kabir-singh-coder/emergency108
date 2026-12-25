@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import '../../../../core/widgets/live_map_pin.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_pallete.dart';
 import '../../data/helping_hand_model.dart';
@@ -612,20 +613,20 @@ class _EmergencyMapSheetState extends State<_EmergencyMapSheet> {
         Marker(
           point: _target,
           width: 52,
-          height: 58,
+          height: 42,
           child: Tooltip(
             message: '${widget.emergency.type} Emergency · ${widget.emergency.distanceKm.toStringAsFixed(1)} km',
-            child: const Icon(Icons.emergency, color: Colors.red, size: 44),
+            child: const LiveMapPin(type: LiveMapPinType.emergency),
           ),
         ),
         if (_userLatLng != null)
           Marker(
             point: _userLatLng!,
             width: 48,
-            height: 52,
+            height: 42,
             child: const Tooltip(
               message: 'You',
-              child: Icon(Icons.my_location, color: Colors.blue, size: 36),
+              child: LiveMapPin(type: LiveMapPinType.user),
             ),
           ),
       ];
@@ -744,8 +745,9 @@ class _EmergencyMapSheetState extends State<_EmergencyMapSheet> {
                     options: MapOptions(initialCenter: _target, initialZoom: 15.5),
                     children: [
                       TileLayer(
-                        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                        userAgentPackageName: 'com.emergency.emergency108',
+                        urlTemplate:
+                            'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+                        userAgentPackageName: 'com.emergency108.app',
                       ),
                       MarkerLayer(markers: _markers),
                       const RichAttributionWidget(

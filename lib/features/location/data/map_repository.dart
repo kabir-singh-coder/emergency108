@@ -19,7 +19,7 @@ class MapRepository {
   final Dio _dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 10),
     receiveTimeout: const Duration(seconds: 15),
-    headers: const {'User-Agent': 'com.emergency.emergency108'},
+    headers: const {'User-Agent': 'com.emergency108.app'},
   ));
 
   Future<List<HospitalModel>> getNearbyHospitals(

@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_phone_direct_caller/flutter_phone_direct_caller.dart';
 import '../../../../core/theme/app_pallete.dart';
+import '../../../../core/widgets/live_map_pin.dart';
 import '../../../location/data/map_repository.dart';
 
 class EmergencyTrackingView extends ConsumerStatefulWidget {
@@ -209,13 +210,23 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
   }
   
   Marker _mapMarker(LatLng point, String title, Color color) {
+    final type = title == 'Ambulance'
+        ? LiveMapPinType.ambulance
+        : color == Colors.blue
+            ? LiveMapPinType.hospital
+            : title == 'Your Location'
+                ? LiveMapPinType.user
+                : LiveMapPinType.emergency;
     return Marker(
       point: point,
-      width: 48,
-      height: 56,
+      width: type == LiveMapPinType.hospital ? 120 : 96,
+      height: 42,
       child: Tooltip(
         message: title,
-        child: Icon(Icons.location_on, color: color, size: 42),
+        child: LiveMapPin(
+          type: type,
+          label: type == LiveMapPinType.hospital ? title : null,
+        ),
       ),
     );
   }
@@ -255,8 +266,9 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
               ),
               children: [
                 TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.emergency.emergency108',
+                  urlTemplate:
+                      'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
+                  userAgentPackageName: 'com.emergency108.app',
                 ),
                 PolylineLayer(polylines: _polylines),
                 MarkerLayer(markers: _markers),
