@@ -33,9 +33,9 @@ class MapRepository {
         data: {
           'data':
           '[out:json][timeout:12];'
-          '(node["amenity"~"^(hospital|clinic)$"](around:5000,$latitude,$longitude);'
-          'way["amenity"~"^(hospital|clinic)$"](around:5000,$latitude,$longitude);'
-          'relation["amenity"~"^(hospital|clinic)$"](around:5000,$latitude,$longitude);'
+          '(node["amenity"~"^(hospital|clinic)\$"](around:5000,$latitude,$longitude);'
+          'way["amenity"~"^(hospital|clinic)\$"](around:5000,$latitude,$longitude);'
+          'relation["amenity"~"^(hospital|clinic)\$"](around:5000,$latitude,$longitude);'
           ');out center tags;',
         },
         options: Options(contentType: Headers.formUrlEncodedContentType),
