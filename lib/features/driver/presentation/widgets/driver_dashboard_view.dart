@@ -23,6 +23,7 @@ class DriverDashboardView extends StatefulWidget {
   @override
   State<DriverDashboardView> createState() => _DriverDashboardViewState();
 }
+
 class _DriverDashboardViewState extends State<DriverDashboardView> {
   final MapController _mapController = MapController();
   bool _mapReady = false;
@@ -72,8 +73,8 @@ class _DriverDashboardViewState extends State<DriverDashboardView> {
                 message: 'You are here',
                 child: Icon(Icons.location_on, color: Colors.blue, size: 42),
               ),
-            )
-          }
+            ),
+          ]
         : <Marker>[];
 
     return Stack(
