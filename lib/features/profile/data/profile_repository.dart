@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/config/app_config.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/services/auth_session_service.dart';
 
@@ -24,11 +26,28 @@ class ProfileRepository {
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final token = await AuthSessionService().readAuthToken();
-      
-      if (token == null) throw Exception('No auth token found');
+      await prefs.setBool('is_profile_complete', true);
+      await prefs.setString('user_name', name);
+      await prefs.setString('user_address', address);
+      await prefs.setString('user_gender', gender);
+      await prefs.setString('user_dob', dateOfBirth);
+      await prefs.setInt('user_age', age);
+      if (email != null) await prefs.setString('user_email', email);
+      if (bloodGroup != null) {
+        await prefs.setString('user_blood_group', bloodGroup);
+      }
 
-      final response = await _dio.put(
+      final token = await AuthSessionService().readAuthToken();
+      if (token == null) {
+        debugPrint('Profile saved locally; no authenticated server session.');
+        return;
+      }
+      if (!AppConfig.hasBackend) {
+        debugPrint('Profile saved locally; BACKEND_URL is not configured.');
+        return;
+      }
+
+      await _dio.put(
         '/auth/profile',
         data: {
           'name': name,
@@ -45,20 +64,12 @@ class ProfileRepository {
         ),
       );
       
-      // Update local profile status
-      if (response.statusCode == 200) {
-        await prefs.setBool('is_profile_complete', true);
-        await prefs.setString('user_name', name);
-        await prefs.setString('user_address', address);
-        await prefs.setString('user_gender', gender);
-        await prefs.setString('user_dob', dateOfBirth);
-        await prefs.setInt('user_age', age);
-        if (email != null) await prefs.setString('user_email', email);
-        if (bloodGroup != null) await prefs.setString('user_blood_group', bloodGroup);
-      }
-      
     } catch (e) {
-      throw _handleError(e);
+      if (e is DioException) {
+        debugPrint('Profile sync unavailable; local profile is saved: $e');
+        return;
+      }
+      rethrow;
     }
   }
   
@@ -75,13 +86,4 @@ class ProfileRepository {
     };
   }
 
-  Exception _handleError(dynamic error) {
-    if (error is DioException) {
-      if (error.response != null) {
-        return Exception(error.response?.data['message'] ?? 'API Error');
-      }
-      return Exception('Network Error: ${error.message}');
-    }
-    return Exception(error.toString());
-  }
 }

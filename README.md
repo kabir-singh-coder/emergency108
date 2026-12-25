@@ -1,11 +1,11 @@
 # 🚑 Emergency108 – Flutter Mobile App
 
-> A real-time emergency response mobile app for citizens and ambulance drivers — built with Flutter, Google Maps, WebSockets (STOMP), Firebase Cloud Messaging, and Riverpod.
+> A real-time emergency response mobile app for citizens and ambulance drivers — built with Flutter, OpenStreetMap, WebSockets (STOMP), Firebase Cloud Messaging, and Riverpod.
 
 ![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.10+-0175C2?logo=dart&logoColor=white)
 ![Firebase](https://img.shields.io/badge/Firebase-FCM-FFCA28?logo=firebase&logoColor=black)
-![Google Maps](https://img.shields.io/badge/Google%20Maps-API-4285F4?logo=googlemaps&logoColor=white)
+![OpenStreetMap](https://img.shields.io/badge/Maps-OpenStreetMap-7EBC6F?logo=openstreetmap&logoColor=white)
 ![WebSocket](https://img.shields.io/badge/WebSocket-STOMP-blueviolet?logo=socketdotio)
 ![Riverpod](https://img.shields.io/badge/State-Riverpod-00B4D8?logo=dart&logoColor=white)
 ![Backend](https://img.shields.io/badge/Backend-Spring%20Boot-brightgreen?logo=springboot)
@@ -48,11 +48,11 @@ The app connects to the [Emergency108 Spring Boot backend](https://github.com/an
 - A **"Skip Wait: Dispatch Now"** button lets you dispatch immediately without waiting — useful when the situation is critical
 - The countdown is optimized with `ValueNotifier` so only the timer widget rebuilds — not the entire screen
 
-### 🗺️ Live Ambulance Tracking (Google Maps)
-- Once dispatched, a **live Google Maps view** appears showing:
+### 🗺️ Live Ambulance Tracking (OpenStreetMap)
+- Once dispatched, a **live OpenStreetMap view** appears showing:
   - Your GPS location (patient marker)
   - The ambulance's real-time location (updates via WebSocket)
-  - A **polyline route** drawn from the ambulance to you using the Maps Routes API
+  - A **polyline route** drawn using the public OSRM routing service
 - Debounced map updates prevent redundant API calls on every GPS tick
 - Concurrent update protection ensures map state stays consistent
 
@@ -78,10 +78,11 @@ The app connects to the [Emergency108 Spring Boot backend](https://github.com/an
 - They can choose to rush to the scene and provide immediate first aid before the ambulance arrives
 - Helpers can view all nearby active emergencies via a live feed in the app
 
-### 🗺️ Live Turn-by-Turn Directions with Exact Distance
-- During active tracking, the Google Maps view shows a **live polyline route** from the ambulance's real-time location to the patient
+### 🗺️ Live Directions with Exact Distance
+- During active tracking, the OpenStreetMap view shows a **live route** from the ambulance's real-time location to the patient
 - The **exact road distance** (km/m) and **estimated time of arrival (ETA)** are displayed and updated continuously as the ambulance moves
-- Route is recalculated intelligently using debouncing — only requests a new route when the ambulance has moved enough to warrant an update, preventing excessive Maps API calls
+- Route is recalculated intelligently using debouncing — only requests a new route when the ambulance has moved enough to warrant an update
+- Nearby hospitals and clinics are queried from OpenStreetMap data and cached locally for offline fallback
 - Patient and ambulance markers update smoothly on every GPS ping from the driver
 
 ### 📞 Driver Can Call the Patient
@@ -89,10 +90,8 @@ The app connects to the [Emergency108 Spring Boot backend](https://github.com/an
 - Useful for coordinating exact pickup location, floor number, gate access, etc.
 - Uses `url_launcher` to open the native phone dialer — no in-app calling infra needed
 
-### 🌍 Open in Google Maps / Native Navigation
-- Both the **driver and the patient** can tap a button to open the emergency location in the **native Google Maps app** for full turn-by-turn navigation
-- Driver can use Google Maps navigation to drive to the patient, then to the hospital
-- Patient can share or view their own pinned location in Google Maps as confirmation
+### 🌍 OpenStreetMap Directions
+- Driver and patient map screens use OpenStreetMap tiles and can open a directions link without a Maps SDK key
 
 ### 🚫 Accept is Final — No Rejection After Accepting
 - Once a driver taps **Accept** on an emergency assignment, the action is **irreversible**
@@ -177,7 +176,7 @@ lib/
 | Navigation | GoRouter 14.x |
 | HTTP Client | Dio 5.x |
 | WebSockets | STOMP Dart Client + web_socket_channel |
-| Maps | Google Maps Flutter 2.7 |
+| Maps | Flutter Map + OpenStreetMap |
 | Location | Geolocator 13.x |
 | Push Notifications | Firebase Messaging (FCM) + Flutter Local Notifications |
 | Fonts & Animations | Google Fonts, Flutter Animate, Lottie |
@@ -194,8 +193,8 @@ lib/
 ### Prerequisites
 - Flutter SDK `^3.10.7`
 - Android Studio or VS Code with Flutter extension
-- A Firebase project (for FCM)
-- Google Maps API key
+- Optional Firebase configuration (push notifications only; app startup continues without it)
+- Optional HTTPS REST/WebSocket backend URL (`BACKEND_URL`); SOS, contacts, and medical profile data are saved locally when no backend is configured
 
 ### 1. Clone the repo
 ```bash
@@ -203,15 +202,11 @@ git clone https://github.com/anupamkushwaha85/emergency108.git
 cd emergency108
 ```
 
-### 2. Set up secrets
+### 2. Optional service configuration
 
-Create `android/local.properties`:
-```properties
-sdk.dir=YOUR_ANDROID_SDK_PATH
-GOOGLE_MAPS_API_KEY=YOUR_KEY_HERE
-```
+Set `BACKEND_URL` in the `.env` JSON file used with `--dart-define-from-file` to your deployed HTTPS backend endpoint. Leave it empty to use local persistence; do not add a Maps key.
 
-Place your Firebase `google-services.json` at:
+For push notifications only, place your Firebase `google-services.json` at:
 ```
 android/app/google-services.json
 ```
@@ -252,7 +247,7 @@ When using the app with the deployed backend, use these static OTPs to log in:
 
 Every push to `main` automatically:
 1. Sets up Flutter and Java on GitHub's servers
-2. Injects secrets from GitHub Secrets (`GOOGLE_SERVICES_JSON`, `GOOGLE_MAPS_API_KEY`)
+2. Injects optional Firebase configuration from GitHub Secrets
 3. Builds the release APK
 4. Publishes it to the [Releases tab](https://github.com/anupamkushwaha85/emergency108/releases)
 

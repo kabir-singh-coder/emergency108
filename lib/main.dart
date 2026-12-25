@@ -14,12 +14,17 @@ import 'core/services/realtime_service.dart';
 import 'features/helping_hand/data/helping_hand_repository.dart';
 import 'core/services/background_service.dart';
 import 'package:workmanager/workmanager.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 /// Background message handler - must be top-level function
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
-  await FCMNotificationService.handleBackgroundMessage(message);
+  try {
+    await Firebase.initializeApp();
+    await FCMNotificationService.handleBackgroundMessage(message);
+  } catch (e) {
+    debugPrint('Firebase background initialization failed: $e');
+  }
 }
 
 void main() async {
@@ -27,47 +32,79 @@ void main() async {
     WidgetsFlutterBinding.ensureInitialized();
 
     FlutterError.onError = (FlutterErrorDetails details) {
-      FlutterError.presentError(details);
-      Zone.current.handleUncaughtError(
-        details.exception,
-        details.stack ?? StackTrace.current,
-      );
+      debugPrint('Flutter error: ${details.exception}');
+      debugPrintStack(stackTrace: details.stack);
     };
 
     PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
-      Zone.current.handleUncaughtError(error, stack);
+      debugPrint('Platform error: $error');
+      debugPrintStack(stackTrace: stack);
       return true;
     };
 
-    // Lock orientation to Portrait Only
-    await SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.portraitDown,
-    ]);
+    try {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ]);
+    } catch (e) {
+      debugPrint('Orientation setup failed: $e');
+    }
 
-    // Style system UI overlays to match the app design
-    SystemChrome.setSystemUIOverlayStyle(
-      const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.white,
-        systemNavigationBarIconBrightness: Brightness.dark,
-      ),
-    );
+    try {
+      SystemChrome.setSystemUIOverlayStyle(
+        const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.dark,
+          systemNavigationBarColor: Colors.white,
+          systemNavigationBarIconBrightness: Brightness.dark,
+        ),
+      );
+    } catch (e) {
+      debugPrint('System UI setup failed: $e');
+    }
 
-    // Tune image cache for smoother rendering of map tiles / assets
-    PaintingBinding.instance.imageCache.maximumSizeBytes = 100 << 20; // 100 MB
+    try {
+      PaintingBinding.instance.imageCache.maximumSizeBytes = 100 << 20;
+    } catch (e) {
+      debugPrint('Image cache setup failed: $e');
+    }
 
-    // Initialize Firebase
-    await Firebase.initializeApp();
+    var firebaseReady = false;
+    try {
+      await Firebase.initializeApp();
+      firebaseReady = true;
+    } catch (e) {
+      debugPrint('Firebase initialization failed; continuing offline: $e');
+    }
 
-    // Initialize background task runner
-    Workmanager().initialize(callbackDispatcher);
-    // Register periodic flush (idempotent)
-    registerPeriodicFlush();
+    try {
+      const initializationSettings = InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      );
+      await FlutterLocalNotificationsPlugin().initialize(initializationSettings);
+    } catch (e) {
+      debugPrint('Local notifications setup failed: $e');
+    }
 
-    // Setup background message handler
-    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+    try {
+      await Workmanager().initialize(callbackDispatcher);
+    } catch (e) {
+      debugPrint('Background worker setup failed: $e');
+    }
+    try {
+      await registerPeriodicFlush();
+    } catch (e) {
+      debugPrint('Background task registration failed: $e');
+    }
+
+    if (firebaseReady) {
+      try {
+        FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+      } catch (e) {
+        debugPrint('Firebase message handler setup failed: $e');
+      }
+    }
 
     runApp(const ProviderScope(child: AppInit()));
   }, (Object error, StackTrace stack) {
@@ -117,8 +154,10 @@ class _AppInitState extends ConsumerState<AppInit> with WidgetsBindingObserver {
         } catch (_) {}
       });
 
-      final wsUrl = '${AppConfig.wsBaseUrl}/ws';
-      _realtime?.connect(url: wsUrl, topic: '/topic/emergency-events');
+      if (AppConfig.hasBackend) {
+        final wsUrl = '${AppConfig.wsBaseUrl}/ws';
+        _realtime?.connect(url: wsUrl, topic: '/topic/emergency-events');
+      }
     });
   }
 

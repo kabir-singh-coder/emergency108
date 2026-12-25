@@ -101,6 +101,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(ref.read(emergencyRepositoryProvider).syncPendingEmergencies());
       if (_isEmergencyActive && _emergencyId != null) {
         // Re-fetch tracking to refresh stale data after coming back from background
         _fetchInitialTrackingData(_emergencyId!);
@@ -112,6 +113,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
   }
 
   void _checkProfileStatus() async {
+    if (!AppConfig.hasBackend) return;
     // No artificial delay needed — SharedPreferences.getInstance() is fast
     // and the dialog is only shown after prefs are read.
     final prefs = await SharedPreferences.getInstance();
@@ -596,6 +598,54 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
     return numbers;
   }
 
+  Future<void> _startEmergencyCallAndSms(double? latitude, double? longitude) async {
+    try {
+      final permission = await ph.Permission.phone.request();
+      var callStarted = false;
+      if (permission.isGranted) {
+        final started = await FlutterPhoneDirectCaller.callNumber('112');
+        callStarted = started == true;
+      }
+      if (!callStarted) await _openEmergencyDialerFallback();
+    } catch (error) {
+      debugPrint('Emergency call failed; opening phone dialer: $error');
+      await _openEmergencyDialerFallback();
+    }
+
+    final contacts = _extractEmergencyContactNumbers();
+    if (contacts.isEmpty) return;
+    final locationMessage = latitude != null && longitude != null
+        ? 'https://maps.google.com/?q=$latitude,$longitude'
+        : 'Location is unavailable.';
+    final message = Uri.encodeComponent('Emergency. My location: $locationMessage');
+    final smsUri = Uri.parse('sms:${contacts.join(';')}?body=$message');
+    try {
+      if (await canLaunchUrl(smsUri)) {
+        await launchUrl(smsUri, mode: LaunchMode.externalApplication);
+      } else {
+        debugPrint('No SMS application available for emergency contacts.');
+      }
+    } catch (error) {
+      debugPrint('Could not open emergency SMS composer: $error');
+    }
+  }
+
+  Future<void> _openEmergencyDialerFallback() async {
+    for (final number in const ['112', '108']) {
+      try {
+        if (await launchUrl(
+          Uri(scheme: 'tel', path: number),
+          mode: LaunchMode.externalApplication,
+        )) {
+          return;
+        }
+      } catch (error) {
+        debugPrint('Could not open the phone dialer for $number: $error');
+      }
+    }
+    debugPrint('No emergency dialer could be opened.');
+  }
+
   Future<bool> _callContactWithFallback(String phoneNumber) async {
     // Try direct call first when CALL_PHONE is granted.
     final phonePermission = await ph.Permission.phone.request();
@@ -712,19 +762,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
     // GUARD: Location must be available before creating an emergency.
     // Dispatching with hardcoded coordinates would send the ambulance to the
     // wrong city — block and show a clear actionable dialog instead.
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    var serviceEnabled = false;
+    try {
+      serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    } catch (error) {
+      debugPrint('Could not check location service status: $error');
+    }
     if (!serviceEnabled) {
+      unawaited(_startEmergencyCallAndSms(null, null));
       if (!mounted) return;
       _showLocationRequiredDialog(openSettings: false);
       _isCreatingEmergency = false;
       return;
     }
-    LocationPermission locPermission = await Geolocator.checkPermission();
-    if (locPermission == LocationPermission.denied) {
-      locPermission = await Geolocator.requestPermission();
+    LocationPermission locPermission = LocationPermission.denied;
+    try {
+      locPermission = await Geolocator.checkPermission();
+      if (locPermission == LocationPermission.denied) {
+        locPermission = await Geolocator.requestPermission();
+      }
+    } catch (error) {
+      debugPrint('Could not request location permission: $error');
     }
     if (locPermission == LocationPermission.denied ||
         locPermission == LocationPermission.deniedForever) {
+      unawaited(_startEmergencyCallAndSms(null, null));
       if (!mounted) return;
       _showLocationRequiredDialog(
           openSettings: locPermission == LocationPermission.deniedForever);
@@ -814,7 +876,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
           lat = position.latitude;
           lng = position.longitude;
         } on TimeoutException {
-          final lastKnown = await Geolocator.getLastKnownPosition();
+          final lastKnown = await Geolocator.getLastKnownPosition()
+              .timeout(const Duration(seconds: 1));
           if (lastKnown != null) {
             lat = lastKnown.latitude;
             lng = lastKnown.longitude;
@@ -826,6 +889,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
     }
 
     if (lat == null || lng == null) {
+      unawaited(_startEmergencyCallAndSms(null, null));
       if (!mounted) return;
       _isCreatingEmergency = false;
       Navigator.of(context).popUntil((route) => route.isFirst);
@@ -840,6 +904,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
       _showLocationRequiredDialog(openSettings: false);
       return;
     }
+
+    unawaited(_startEmergencyCallAndSms(lat, lng));
 
     // Step 3 — Create emergency on backend with the coordinates we have.
     try {
@@ -1380,6 +1446,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
             ),
             itemBuilder: (context) => [
                const PopupMenuItem(value: 'contacts', child: Text('Emergency Contacts')),
+               const PopupMenuItem(value: 'hospitals', child: Text('Nearby Hospitals')),
                const PopupMenuItem(value: 'settings', child: Text('Settings')),
                const PopupMenuItem(value: 'about', child: Text('About')),
                const PopupMenuItem(value: 'logout', child: Text('Logout')),
@@ -1389,6 +1456,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
                  _showEmergencyContactsDialog();
                } else if (value == 'settings') {
                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
+               } else if (value == 'hospitals') {
+                 context.push('/nearby-hospitals');
                        } else if (value == 'about') {
                          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AboutScreen()));
                } else if (value == 'logout') {

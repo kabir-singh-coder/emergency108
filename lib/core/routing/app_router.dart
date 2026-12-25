@@ -8,6 +8,7 @@ import '../../features/profile/presentation/screens/profile_screen.dart';
 import '../../features/driver/presentation/screens/driver_home_screen.dart';
 import '../../features/splash/presentation/screens/splash_screen.dart';
 import '../../features/location/presentation/screens/location_permission_screen.dart';
+import '../../features/location/presentation/screens/nearby_hospitals_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -50,6 +51,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/location-permission',
         builder: (context, state) => const LocationPermissionScreen(),
+      ),
+      GoRoute(
+        path: '/nearby-hospitals',
+        builder: (context, state) => const NearbyHospitalsScreen(),
       ),
     ],
   );

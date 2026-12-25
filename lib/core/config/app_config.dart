@@ -5,11 +5,18 @@
 class AppConfig {
   AppConfig._();
 
-  /// Base URL for the Spring Boot REST API (includes /api suffix)
+  /// Base URL for the REST API (includes /api suffix).
   static const String backendUrl = String.fromEnvironment(
     'BACKEND_URL',
-    defaultValue: 'https://onrender.com',
+    defaultValue: '',
   );
+
+  static bool get hasBackend {
+    final uri = Uri.tryParse(backendUrl);
+    if (uri == null || !uri.hasAuthority) return false;
+    return uri.scheme == 'https' ||
+        const {'localhost', '127.0.0.1', '10.0.2.2'}.contains(uri.host);
+  }
 
   /// Base URL for WebSocket connections (no /api suffix).
   /// Automatically strips the /api suffix from backendUrl so that
@@ -21,11 +28,5 @@ class AppConfig {
     }
     return url;
   }
-
-  /// Google Maps / Directions API key (also set in AndroidManifest via local.properties)
-  static const String googleMapsApiKey = String.fromEnvironment(
-    'GOOGLE_MAPS_API_KEY',
-    defaultValue: '',
-  );
 }
 

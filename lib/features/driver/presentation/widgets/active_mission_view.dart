@@ -3,10 +3,10 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../../../core/config/app_config.dart';
 import '../../../location/data/map_repository.dart';
 
 class ActiveMissionView extends ConsumerStatefulWidget {
@@ -30,18 +30,15 @@ class ActiveMissionView extends ConsumerStatefulWidget {
 }
 
 class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
-  final Completer<GoogleMapController> _controller = Completer();
-  Set<Polyline> _polylines = {};
-  Set<Marker> _markers = {};
+  final MapController _controller = MapController();
+  List<Polyline> _polylines = [];
+  List<Marker> _markers = [];
   Timer? _debounceTimer;
   LatLng? _lastRouteDest;
   bool _isUpdatingMap = false;
 
   // Default to New Delhi
-  static const CameraPosition _kGooglePlex = CameraPosition(
-    target: LatLng(28.6139, 77.2090),
-    zoom: 14.4746,
-  );
+  bool _mapReady = false;
 
   @override
   void initState() {
@@ -146,38 +143,14 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
 
     // 2. Update Markers
     setState(() {
-      _markers = {
-        Marker(
-          markerId: const MarkerId('driver'),
-          position: driverLoc,
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueBlue),
-          infoWindow: const InfoWindow(title: 'You'),
-        ),
-        Marker(
-          markerId: const MarkerId('patient'),
-          position: patientLoc,
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
-          infoWindow: const InfoWindow(title: 'Patient Location'),
-        ),
+      _markers = [
+        _mapMarker(driverLoc, 'You', Colors.blue),
+        _mapMarker(patientLoc, 'Patient Location', Colors.red),
         if (hospitalLoc != null)
-          Marker(
-            markerId: const MarkerId('hospital'),
-            position: hospitalLoc,
-            icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
-            infoWindow: InfoWindow(title: hospitalName ?? 'Hospital'),
-          ),
-      };
+          _mapMarker(hospitalLoc, hospitalName ?? 'Hospital', Colors.green),
+      ];
     });
-
-    // 3. Keep Camera Focused
-    final GoogleMapController controller = await _controller.future;
-    final List<LatLng> boundsPoints = [
-      driverLoc,
-      routeDestination,
-      if (hospitalLoc != null && status == 'TO_HOSPITAL') hospitalLoc,
-    ];
-    LatLngBounds bounds = _boundsFromLatLngList(boundsPoints);
-    controller.animateCamera(CameraUpdate.newLatLngBounds(bounds, 100));
+    if (_mapReady) _controller.move(routeDestination, 14);
 
     // Route fetch — debounced + cached.
     // Only calls the Directions API when destination moves > 30 m.
@@ -192,55 +165,45 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
         final route = await ref.read(mapRepositoryProvider).getRouteCoordinates(
           driverLoc,
           routeDestination,
-          AppConfig.googleMapsApiKey,
         );
         if (mounted) {
           setState(() {
-            _polylines = {
+            _polylines = [
               Polyline(
-                polylineId: const PolylineId('route'),
                 points: route.isNotEmpty ? route : [driverLoc, routeDestination],
                 color: Colors.blue,
-                width: 5,
-                geodesic: true,
+                strokeWidth: 5,
               ),
-            };
+            ];
           });
         }
       } catch (e) {
         debugPrint('Route fetch error: $e');
         if (mounted) {
           setState(() {
-            _polylines = {
+            _polylines = [
               Polyline(
-                polylineId: const PolylineId('route'),
                 points: [driverLoc, routeDestination],
                 color: Colors.blue.withOpacity(0.5),
-                width: 4,
-                geodesic: true,
-                patterns: [PatternItem.dash(10), PatternItem.gap(8)],
+                strokeWidth: 4,
               )
-            };
+            ];
           });
         }
       }
     });
   }
 
-  LatLngBounds _boundsFromLatLngList(List<LatLng> list) {
-    double? x0, x1, y0, y1;
-    for (LatLng latLng in list) {
-      if (x0 == null) {
-        x0 = x1 = latLng.latitude;
-        y0 = y1 = latLng.longitude;
-      } else {
-        if (latLng.latitude > x1!) x1 = latLng.latitude;
-        if (latLng.latitude < x0) x0 = latLng.latitude;
-        if (latLng.longitude > y1!) y1 = latLng.longitude;
-        if (latLng.longitude < y0!) y0 = latLng.longitude;
-      }
-    }
-    return LatLngBounds(northeast: LatLng(x1!, y1!), southwest: LatLng(x0!, y0!));
+  Marker _mapMarker(LatLng point, String title, Color color) {
+    return Marker(
+      point: point,
+      width: 48,
+      height: 56,
+      child: Tooltip(
+        message: title,
+        child: Icon(Icons.location_on, color: color, size: 42),
+      ),
+    );
   }
 
   @override
@@ -308,18 +271,27 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
           child: SizedBox(
            height: MediaQuery.of(context).size.height,
            width: MediaQuery.of(context).size.width,
-           child: GoogleMap(
-              mapType: MapType.normal,
-              initialCameraPosition: _kGooglePlex,
-              myLocationEnabled: true,
-              myLocationButtonEnabled: false, // Cleaner UI
-              zoomControlsEnabled: false, // Use gestures
-              polylines: _polylines,
-              markers: _markers,
-              onMapCreated: (GoogleMapController controller) {
-                _controller.complete(controller);
-                _updateMap();
-              },
+           child: FlutterMap(
+              mapController: _controller,
+              options: MapOptions(
+                initialCenter: LatLng(20.5937, 78.9629),
+                initialZoom: 5,
+                onMapReady: () {
+                  _mapReady = true;
+                  _updateMap();
+                },
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.emergency.emergency108',
+                ),
+                PolylineLayer(polylines: _polylines),
+                MarkerLayer(markers: _markers),
+                const RichAttributionWidget(
+                  attributions: [TextSourceAttribution('© OpenStreetMap contributors')],
+                ),
+              ],
             ),
           ),
         ),
@@ -459,7 +431,7 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
                         ),
                       );
                     }),
-                    // Navigation Button — opens Google Maps to current destination
+                    // Open turn-by-turn directions without a Maps SDK key.
                     CircleAvatar(
                       backgroundColor: Colors.blue,
                       child: IconButton(
@@ -469,17 +441,11 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
                           final dest = _navDestination!;
                           final lat = dest.latitude;
                           final lng = dest.longitude;
-                          // Try Google Maps native app first, fall back to browser
-                          final nativeUri = Uri.parse(
-                              'google.navigation:q=$lat,$lng&mode=d');
-                          final webUri = Uri.parse(
-                              'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving');
-                          if (await canLaunchUrl(nativeUri)) {
-                            await launchUrl(nativeUri);
-                          } else {
-                            await launchUrl(webUri,
-                                mode: LaunchMode.externalApplication);
-                          }
+                          final uri = Uri.parse(
+                            'https://www.openstreetmap.org/directions?'
+                            'to=$lat%2C$lng',
+                          );
+                          await launchUrl(uri, mode: LaunchMode.externalApplication);
                         },
                       ),
                     ),

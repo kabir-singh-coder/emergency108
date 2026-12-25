@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/config/app_config.dart';
 import '../../../../core/services/auth_session_service.dart';
 import '../../../../core/theme/app_pallete.dart';
 
@@ -57,6 +58,14 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     final prefs = results[1] as SharedPreferences;
     
     if (!mounted) return;
+
+    if (!AppConfig.hasBackend) {
+      if (prefs.getString('user_role') == null) {
+        await prefs.setString('user_role', 'PUBLIC');
+      }
+      if (mounted) context.go('/home');
+      return;
+    }
 
     final token = await AuthSessionService().readAuthToken();
     // Normalize role string to handle casing or whitespace issues
