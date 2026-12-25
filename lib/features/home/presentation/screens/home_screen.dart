@@ -674,14 +674,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
       await _openEmergencyDialerFallback();
     }
 
-    final contacts = _extractEmergencyContactNumbers();
-    if (contacts.isEmpty) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       final name = prefs.getString('user_name')?.trim();
       final bloodGroup = prefs.getString('user_blood_group')?.trim();
       final allergies = prefs.getString('user_allergies')?.trim();
       final conditions = prefs.getString('user_conditions')?.trim();
+      final contacts = _extractEmergencyContactNumbers();
+      final medicalContact = prefs.getString('user_emergency_contact')?.trim();
+      if (medicalContact != null && medicalContact.isNotEmpty) {
+        final separator = medicalContact.lastIndexOf('·');
+        final number = _normalizePhoneNumber(
+          separator < 0
+              ? medicalContact
+              : medicalContact.substring(separator + 1),
+        );
+        if (number.isNotEmpty && !contacts.contains(number)) {
+          contacts.add(number);
+        }
+      }
+      if (contacts.isEmpty) return;
       final locationMessage = latitude != null && longitude != null
           ? 'https://maps.google.com/?q=$latitude,$longitude'
           : 'Location is unavailable.';
