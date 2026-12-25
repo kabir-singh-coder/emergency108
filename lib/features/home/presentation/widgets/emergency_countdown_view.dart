@@ -1,3 +1,5 @@
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -7,11 +9,6 @@ class EmergencyCountdownView extends StatelessWidget {
   // rebuilds every second — not the entire HomeScreen tree.
   final ValueNotifier<int> countdownNotifier;
   final VoidCallback onManualDispatch;
-
-  // Pre-computed opaque equivalents of primaryRed.withOpacity(x)
-  // Avoids allocating a new Color object on every build call.
-  static const Color _borderColor = Color(0x4DFF2B2B);  // 0.30 opacity
-  static const Color _shadowColor = Color(0x26FF2B2B);  // 0.15 opacity
 
   const EmergencyCountdownView({
     super.key,
@@ -24,20 +21,11 @@ class EmergencyCountdownView extends StatelessWidget {
     return Column(
       children: [
         Container(
-          padding: const EdgeInsets.all(30),
-          decoration: const BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.fromBorderSide(
-              BorderSide(color: _borderColor, width: 3),
-            ),
-            color: AppTheme.white,
-            boxShadow: [
-              BoxShadow(
-                color: _shadowColor,
-                blurRadius: 20,
-                offset: Offset(0, 5),
-              ),
-            ],
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 18),
+          decoration: BoxDecoration(
+            color: AppTheme.ink,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppTheme.line),
           ),
           // Only this Text rebuilds every second — not the whole screen.
           child: ValueListenableBuilder<int>(
@@ -45,10 +33,11 @@ class EmergencyCountdownView extends StatelessWidget {
             builder: (_, value, __) => Text(
               '$value',
               style: GoogleFonts.inter(
-                fontSize: 60,
+                fontSize: 48,
                 fontWeight: FontWeight.bold,
-                color: AppTheme.primaryRed,
+                color: Colors.white,
                 height: 1.0,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
@@ -57,7 +46,7 @@ class EmergencyCountdownView extends StatelessWidget {
         Text(
           'seconds until auto-dispatch',
           style: GoogleFonts.inter(
-            color: Colors.black54,
+            color: const Color(0xFF71717A),
             fontWeight: FontWeight.w600,
           ),
         ),

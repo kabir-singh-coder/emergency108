@@ -5,8 +5,10 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/live_map_pin.dart';
 import '../../data/hospital_model.dart';
 import '../../data/map_repository.dart';
 
@@ -108,7 +110,7 @@ class _NearbyHospitalsScreenState extends ConsumerState<NearbyHospitalsScreen> {
           height: 48,
           child: const Tooltip(
             message: 'Your location',
-            child: _UserMapPin(),
+            child: LiveMapPin(type: LiveMapPinType.user),
           ),
         ),
       ..._hospitals.map(
@@ -118,8 +120,9 @@ class _NearbyHospitalsScreenState extends ConsumerState<NearbyHospitalsScreen> {
           height: 46,
           child: Tooltip(
             message: hospital.name,
-            child: _HospitalMapPin(
-              selected: hospital.id == _selectedHospital?.id,
+            child: LiveMapPin(
+              type: LiveMapPinType.hospital,
+              label: '${hospital.distanceKm.toStringAsFixed(1)} km',
             ),
           ),
         ),
@@ -239,12 +242,34 @@ class _NearbyHospitalsScreenState extends ConsumerState<NearbyHospitalsScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        trailing: Text(
-                          '${hospital.distanceKm.toStringAsFixed(1)} km',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${hospital.distanceKm.toStringAsFixed(1)} km',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            if (hospital.phone != null &&
+                                hospital.phone!.trim().isNotEmpty)
+                              IconButton(
+                                tooltip: 'Call ${hospital.name}',
+                                onPressed: () => _callHospital(hospital),
+                                padding: EdgeInsets.zero,
+                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 36,
+                                  height: 36,
+                                ),
+                                icon: const Icon(
+                                  Icons.call_outlined,
+                                  color: AppTheme.ink,
+                                  size: 20,
+                                ),
+                              ),
+                          ],
                         ),
                       );
                     },
@@ -254,58 +279,24 @@ class _NearbyHospitalsScreenState extends ConsumerState<NearbyHospitalsScreen> {
       ),
     );
   }
-}
 
-class _UserMapPin extends StatelessWidget {
-  const _UserMapPin();
-
-  @override
-  Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(
-          color: const Color(0x332563EB),
-          shape: BoxShape.circle,
-          border: Border.all(color: const Color(0xFF2563EB), width: 2),
-        ),
-        child: const Center(
-          child: CircleAvatar(
-            radius: 6,
-            backgroundColor: Color(0xFF2563EB),
-          ),
-        ),
+  Future<void> _callHospital(HospitalModel hospital) async {
+    final phone = hospital.phone?.trim();
+    if (phone == null || phone.isEmpty) return;
+    try {
+      final uri = Uri(scheme: 'tel', path: phone);
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to open the phone dialer.')),
+        );
+      }
+    } catch (error) {
+      debugPrint('Could not call the selected hospital: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open the phone dialer: $error')),
       );
-}
-
-class _HospitalMapPin extends StatelessWidget {
-  final bool selected;
-
-  const _HospitalMapPin({required this.selected});
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected ? AppTheme.primaryRed : AppTheme.line,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.add_rounded, color: AppTheme.primaryRed, size: 16),
-            SizedBox(width: 4),
-            Text(
-              'CARE',
-              style: TextStyle(
-                color: AppTheme.ink,
-                fontSize: 9,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.6,
-              ),
-            ),
-          ],
-        ),
-      );
+    }
+  }
 }

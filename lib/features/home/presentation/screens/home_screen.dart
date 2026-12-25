@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -30,6 +31,9 @@ import '../../../settings/presentation/settings_screen.dart';
 import '../../../settings/presentation/about_screen.dart';
 import '../../../../core/services/fcm_notification_service.dart';
 import '../../../../core/services/emergency_sound_service.dart';
+import '../../../../core/widgets/tactile_press_wrapper.dart';
+import '../../../location/data/hospital_model.dart';
+import '../../../location/data/map_repository.dart';
 
 // New Widgets
 import '../widgets/sos_activation_button.dart';
@@ -44,7 +48,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late AnimationController _controller;
+  late AnimationController _dashboardController;
   // _holdController removed (moved to SosActivationButton)
   
   bool _isEmergencyActive = false;
@@ -71,6 +75,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
   bool _isCreatingEmergency = false;
   bool _isManualDispatching = false;
   bool _gpsReady = false;
+  bool _isNearbyPreviewLoading = true;
+  HospitalModel? _nearestHospital;
   int _helpingHandRefreshVersion = 0;
   StompClient? _trackingStompClient;
   // Location service stream — automatically cancels emergency if GPS is disabled
@@ -82,15 +88,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
     WidgetsBinding.instance.addObserver(this);
     _loadContacts();
     unawaited(_refreshGpsStatus());
+    unawaited(_refreshNearbyPreview());
     _checkProfileStatus();
     unawaited(_restoreActiveEmergencySession());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_startHelpingHandService());
     });
-    _controller = AnimationController(
+    _dashboardController = AnimationController(
        vsync: this,
-       duration: const Duration(seconds: 2),
-    )..repeat(reverse: true);
+       duration: const Duration(milliseconds: 900),
+    )..forward();
 
     // Listen for GPS being turned off while user has an active emergency.
     _locationServiceSubscription = Geolocator.getServiceStatusStream().listen((status) {
@@ -113,10 +120,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
     }
   }
 
+  Future<void> _refreshNearbyPreview() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
+        return;
+      }
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+
+      Position? position;
+      try {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 5),
+          ),
+        ).timeout(const Duration(seconds: 5));
+      } catch (_) {
+        position = await Geolocator.getLastKnownPosition();
+      }
+      if (position == null) return;
+
+      final hospitals = await ref.read(mapRepositoryProvider).getNearbyHospitals(
+            position.latitude,
+            position.longitude,
+          );
+      if (mounted) {
+        setState(() {
+          _nearestHospital = hospitals.isEmpty ? null : hospitals.first;
+        });
+      }
+    } catch (error) {
+      debugPrint('Nearby hospital preview unavailable: $error');
+    } finally {
+      if (mounted) setState(() => _isNearbyPreviewLoading = false);
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
       unawaited(ref.read(emergencyRepositoryProvider).syncPendingEmergencies());
+      unawaited(_refreshGpsStatus());
+      unawaited(_refreshNearbyPreview());
       if (_isEmergencyActive && _emergencyId != null) {
         // Re-fetch tracking to refresh stale data after coming back from background
         _fetchInitialTrackingData(_emergencyId!);
@@ -257,7 +304,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _controller.dispose();
+    _dashboardController.dispose();
     _timer?.cancel();
     _helpingHandTimer?.cancel();
     _fcmSubscription?.cancel();
@@ -629,12 +676,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
 
     final contacts = _extractEmergencyContactNumbers();
     if (contacts.isEmpty) return;
-    final locationMessage = latitude != null && longitude != null
-        ? 'https://maps.google.com/?q=$latitude,$longitude'
-        : 'Location is unavailable.';
-    final message = Uri.encodeComponent('Emergency. My location: $locationMessage');
-    final smsUri = Uri.parse('sms:${contacts.join(';')}?body=$message');
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final name = prefs.getString('user_name')?.trim();
+      final bloodGroup = prefs.getString('user_blood_group')?.trim();
+      final allergies = prefs.getString('user_allergies')?.trim();
+      final conditions = prefs.getString('user_conditions')?.trim();
+      final locationMessage = latitude != null && longitude != null
+          ? 'https://maps.google.com/?q=$latitude,$longitude'
+          : 'Location is unavailable.';
+      final message = Uri.encodeComponent([
+        'Emergency alert${name == null || name.isEmpty ? '' : ' from $name'}.',
+        if (bloodGroup != null && bloodGroup.isNotEmpty)
+          'Blood group: $bloodGroup.',
+        if (allergies != null && allergies.isNotEmpty)
+          'Allergies: $allergies.',
+        if (conditions != null && conditions.isNotEmpty)
+          'Medical conditions: $conditions.',
+        'Live location: $locationMessage',
+      ].join(' '));
+      final smsUri = Uri.parse('sms:${contacts.join(';')}?body=$message');
       if (await canLaunchUrl(smsUri)) {
         await launchUrl(smsUri, mode: LaunchMode.externalApplication);
       } else {
@@ -1433,7 +1494,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
                 ),
                 const SizedBox(width: 7),
                 Text(
-                  _gpsReady ? 'GPS ready' : 'GPS off',
+                  _gpsReady ? 'Live GPS' : 'GPS off',
                   style: const TextStyle(
                     color: AppTheme.ink,
                     fontSize: 12,
@@ -1521,14 +1582,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Help is one tap away.',
-            style: GoogleFonts.plusJakartaSans(
-              color: AppTheme.ink,
-              fontSize: 23,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.6,
+          _staggerIn(
+            Text(
+              'Help is one tap away.',
+              style: GoogleFonts.plusJakartaSans(
+                color: AppTheme.ink,
+                fontSize: 23,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.6,
+              ),
             ),
+            0,
           ),
           const SizedBox(height: 4),
           const Text(
@@ -1536,56 +1600,76 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
             style: TextStyle(color: Color(0xFF71717A), fontSize: 13),
           ),
           const SizedBox(height: 10),
-          Center(
-            child: SosActivationButton(
-              key: const ValueKey('sos_btn'),
-              onEmergencyTriggered: _createEmergency,
+          _staggerIn(
+            Center(
+              child: SosActivationButton(
+                key: const ValueKey('sos_btn'),
+                onEmergencyTriggered: _createEmergency,
+              ),
             ),
+            1,
           ),
           const SizedBox(height: 18),
-          _buildDashboardCard(
-            title: 'Nearby hospitals',
-            subtitle: 'Live facilities within 5 km',
-            icon: Icons.local_hospital_outlined,
-            trailing: const Icon(Icons.arrow_forward_rounded, size: 20),
-            onTap: () => context.push('/nearby-hospitals'),
-            prominent: true,
+          _staggerIn(
+            _buildDashboardCard(
+              title: 'Nearby hospitals',
+              subtitle: _nearestHospital != null
+                  ? '${_nearestHospital!.name} · '
+                      '${_nearestHospital!.distanceKm.toStringAsFixed(1)} km away'
+                  : _isNearbyPreviewLoading
+                      ? 'Checking nearby hospitals…'
+                      : 'Live facilities within 5 km',
+              icon: Icons.local_hospital_outlined,
+              trailing: const Icon(Icons.arrow_forward_rounded, size: 20),
+              onTap: () => context.push('/nearby-hospitals'),
+              prominent: true,
+            ),
+            2,
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _buildDashboardCard(
-                  title: 'Helping Hand',
-                  subtitle: 'Offer nearby support',
-                  icon: Icons.volunteer_activism_outlined,
-                  onTap: () => setState(() => _currentIndex = 2),
+          _staggerIn(
+            Row(
+              children: [
+                Expanded(
+                  child: _buildDashboardCard(
+                    title: 'Helping Hand',
+                    subtitle: 'Offer nearby support',
+                    icon: Icons.volunteer_activism_outlined,
+                    onTap: () => setState(() => _currentIndex = 2),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _buildDashboardCard(
-                  title: 'Ambulance mode',
-                  subtitle: 'Driver dispatch',
-                  icon: Icons.local_shipping_outlined,
-                  onTap: () => context.push('/driver-home'),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildDashboardCard(
+                    title: 'Ambulance mode',
+                    subtitle: 'Driver dispatch',
+                    icon: Icons.local_shipping_outlined,
+                    onTap: () => context.push('/driver-home'),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
+            3,
           ),
           const SizedBox(height: 10),
-          _buildDashboardCard(
-            title: 'Emergency contacts',
-            subtitle: '${_emergencyContacts.length} saved',
-            icon: Icons.contact_phone_outlined,
-            onTap: _showEmergencyContactsDialog,
+          _staggerIn(
+            _buildDashboardCard(
+              title: 'Emergency contacts',
+              subtitle: '${_emergencyContacts.length} saved',
+              icon: Icons.contact_phone_outlined,
+              onTap: _showEmergencyContactsDialog,
+            ),
+            4,
           ),
           const SizedBox(height: 10),
-          _buildDashboardCard(
-            title: 'SOS history',
-            subtitle: 'Review recent requests',
-            icon: Icons.history_rounded,
-            onTap: () => context.push('/sos-history'),
+          _staggerIn(
+            _buildDashboardCard(
+              title: 'SOS history',
+              subtitle: 'Review recent requests',
+              icon: Icons.history_rounded,
+              onTap: () => context.push('/sos-history'),
+            ),
+            5,
           ),
         ],
       ),
@@ -1600,11 +1684,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
     Widget? trailing,
     bool prominent = false,
   }) {
-    return Material(
-      color: AppTheme.surface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
+    return TactilePressWrapper(
+      onPressed: onTap,
+      child: Material(
+        color: AppTheme.surface,
         borderRadius: BorderRadius.circular(16),
         child: Container(
           constraints: const BoxConstraints(minHeight: 76),
@@ -1640,6 +1723,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
                       style: const TextStyle(
                         color: Color(0xFF71717A),
                         fontSize: 11,
+                        fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
@@ -1653,6 +1737,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
           ),
         ),
       ),
+    );
+  }
+
+  Widget _staggerIn(Widget child, int index) {
+    return AnimatedBuilder(
+      animation: _dashboardController,
+      builder: (context, _) {
+        final start = index * 0.08;
+        final progress = ((_dashboardController.value - start) / 0.4)
+            .clamp(0.0, 1.0)
+            .toDouble();
+        final eased = Curves.easeOutCubic.transform(progress);
+        return Opacity(
+          opacity: eased,
+          child: Transform.translate(
+            offset: Offset(0, (1 - eased) * 12),
+            child: child,
+          ),
+        );
+      },
     );
   }
 

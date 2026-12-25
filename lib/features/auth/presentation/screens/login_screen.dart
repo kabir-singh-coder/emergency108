@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:emergency108_app/core/services/auth_session_service.dart';
 import 'package:emergency108_app/core/theme/app_theme.dart';
 import 'package:emergency108_app/features/auth/data/auth_repository.dart';
 
@@ -85,6 +87,35 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  Future<void> _continueWithGoogleFallback() async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+    try {
+      await AuthSessionService().clearAuthToken();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('user_role', 'PUBLIC');
+      await prefs.setString('auth_provider', 'google_local_fallback');
+      await prefs.setString('user_phone', '');
+      await prefs.setBool('is_profile_complete', false);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Google sign-in is not configured. Continue with an on-device profile.',
+          ),
+        ),
+      );
+      context.go('/profile');
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not create an offline profile: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -137,7 +168,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    "We'll send a verification code for instant emergency dispatch.",
+                    "Instant verification for rapid 108/112 emergency dispatch.",
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: const Color(0xFF71717A),
                           height: 1.5,
@@ -233,32 +264,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: 32),
                   const SizedBox(height: 36),
-                  GestureDetector(
-                    onTapDown: (_) => setState(() => _isPressed = true),
-                    onTapCancel: () => setState(() => _isPressed = false),
-                    onTapUp: (_) {
-                      setState(() => _isPressed = false);
-                      if (_isPhoneValid && !_isLoading) {
-                        HapticFeedback.mediumImpact();
-                        _sendOtp();
-                      }
-                    },
-                    child: AnimatedScale(
-                      scale: _isPressed ? 0.97 : 1,
-                      duration: const Duration(milliseconds: 120),
-                      child: SizedBox(
-                        height: 56,
-                        child: ElevatedButton(
-                          onPressed: null,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.ink,
-                            disabledBackgroundColor:
-                                _isPhoneValid ? AppTheme.ink : const Color(0xFFD4D4D8),
-                            foregroundColor: Colors.white,
-                            disabledForegroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: _isPhoneValid && !_isLoading && _cooldownSeconds == 0
+                          ? () {
+                              HapticFeedback.mediumImpact();
+                              _sendOtp();
+                            }
+                          : null,
+                      onHighlightChanged: (pressed) =>
+                          setState(() => _isPressed = pressed),
+                      borderRadius: BorderRadius.circular(14),
+                      child: AnimatedScale(
+                        scale: _isPressed ? 0.97 : 1,
+                        duration: const Duration(milliseconds: 120),
+                        curve: Curves.easeOutCubic,
+                        child: Container(
+                          height: 56,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: _isPhoneValid
+                                ? AppTheme.ink
+                                : const Color(0xFFD4D4D8),
+                            borderRadius: BorderRadius.circular(14),
                           ),
                           child: _isLoading
                               ? const SizedBox(
@@ -274,11 +303,34 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                       ? 'Try again in ${_cooldownSeconds}s'
                                       : 'Continue',
                                   style: const TextStyle(
+                                    color: Colors.white,
                                     fontSize: 16,
                                     fontWeight: FontWeight.w700,
+                                    fontFeatures: [FontFeature.tabularFigures()],
                                   ),
                                 ),
                         ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  OutlinedButton.icon(
+                    onPressed: _isLoading ? null : _continueWithGoogleFallback,
+                    icon: const Text(
+                      'G',
+                      style: TextStyle(
+                        color: AppTheme.ink,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    label: const Text('Continue with Google'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.ink,
+                      minimumSize: const Size(double.infinity, 56),
+                      side: const BorderSide(color: AppTheme.line),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
                   ),

@@ -307,12 +307,53 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
           ),
         ),
 
-        // 2. Action Bottom Sheet
         Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
+          top: 12,
+          left: 20,
+          right: 20,
           child: Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: AppTheme.line),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.wifi_tethering_rounded,
+                  color: AppTheme.green,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Live mission · $status',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppTheme.ink,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.circle, color: AppTheme.green, size: 7),
+              ],
+            ),
+          ),
+        ),
+
+        // 2. Draggable mission sheet
+        DraggableScrollableSheet(
+          initialChildSize: 0.44,
+          minChildSize: 0.3,
+          maxChildSize: 0.74,
+          snap: true,
+          snapSizes: const [0.3, 0.44, 0.74],
+          builder: (context, scrollController) => Container(
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
             decoration: BoxDecoration(
               color: AppTheme.surface,
@@ -328,7 +369,9 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
                  )
               ],
             ),
-            child: Column(
+            child: SingleChildScrollView(
+              controller: scrollController,
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -498,6 +541,7 @@ class _ActiveMissionViewState extends ConsumerState<ActiveMissionView> {
                 
                 // Cancel removed — driver must complete the mission once accepted
               ],
+              ),
             ),
           ),
         ),

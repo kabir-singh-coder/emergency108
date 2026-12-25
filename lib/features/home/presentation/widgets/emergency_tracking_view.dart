@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -7,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_phone_direct_caller/flutter_phone_direct_caller.dart';
 import '../../../../core/theme/app_pallete.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/live_map_pin.dart';
 import '../../../location/data/map_repository.dart';
 
@@ -284,12 +286,42 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
         Positioned(
           top: 40,
           left: 20,
-          child: CircleAvatar(
-             backgroundColor: Colors.white,
-             child: IconButton(
-                icon: const Icon(Icons.arrow_back, color: Colors.black),
-                onPressed: widget.onCancel, // Or Navigate Back
-             ),
+          right: 20,
+          child: Container(
+            height: 48,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: AppTheme.line),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Cancel emergency',
+                  onPressed: widget.onCancel,
+                  icon: const Icon(Icons.close_rounded, color: AppTheme.ink),
+                ),
+                Expanded(
+                  child: Text(
+                    status == 'COMPLETED'
+                        ? 'Emergency resolved'
+                        : 'En route · Live tracking',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppTheme.ink,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(right: 14),
+                  child: Icon(Icons.wifi_tethering_rounded,
+                      color: AppTheme.green, size: 18),
+                ),
+              ],
+            ),
           ),
         ),
 
@@ -404,8 +436,9 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
                             label: const Text('Cancel Emergency', style: TextStyle(color: Colors.red)),
                             style: OutlinedButton.styleFrom(
                               side: const BorderSide(color: Colors.red),
+                              minimumSize: const Size.fromHeight(56),
                               padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                             ),
                           ),
                         ),
@@ -468,7 +501,11 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
             Text(
               '$distStr  ·  ETA: $eta min',
               style: GoogleFonts.inter(
-                  color: Colors.green, fontWeight: FontWeight.w700, fontSize: 13),
+                color: Colors.green,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ]);
         }
@@ -476,7 +513,12 @@ class _EmergencyTrackingViewState extends ConsumerState<EmergencyTrackingView> {
           const Icon(Icons.access_time_filled, size: 14, color: Colors.green),
           const SizedBox(width: 4),
           Text('ETA: $eta mins',
-            style: GoogleFonts.inter(color: Colors.green, fontWeight: FontWeight.w700, fontSize: 14)),
+            style: GoogleFonts.inter(
+              color: Colors.green,
+              fontWeight: FontWeight.w700,
+              fontSize: 14,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            )),
         ]);
     }
   }

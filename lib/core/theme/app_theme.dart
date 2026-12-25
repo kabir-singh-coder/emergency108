@@ -6,6 +6,7 @@ class AppTheme {
   static const Color primaryRed = Color(0xFFFF2B2B);
   static const Color canvas = Color(0xFFF6F7F9);
   static const Color surface = Color(0xFFFFFFFF);
+  static const Color white = surface;
   static const Color ink = Color(0xFF09090B);
   static const Color black = ink;
   static const Color line = Color(0xFFE4E4E7);

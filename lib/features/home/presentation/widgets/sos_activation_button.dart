@@ -79,8 +79,8 @@ class _SosActivationButtonState extends State<SosActivationButton>
                   onTapCancel: _stopHold,
                   child: AnimatedScale(
                     scale: _holdController.isAnimating ? 0.94 : 1,
-                    duration: const Duration(milliseconds: 160),
-                    curve: Curves.easeOut,
+                    duration: const Duration(milliseconds: 120),
+                    curve: Curves.easeOutCubic,
                     child: Container(
                       width: 188,
                       height: 188,
@@ -123,7 +123,7 @@ class _SosActivationButtonState extends State<SosActivationButton>
         ),
         const SizedBox(height: 8),
         const Text(
-          'Hold for 3 seconds to request help',
+          'Hold for 3 seconds to alert 112 and share your GPS by SMS',
           textAlign: TextAlign.center,
           style: TextStyle(color: Color(0xFF71717A), fontSize: 13),
         ),

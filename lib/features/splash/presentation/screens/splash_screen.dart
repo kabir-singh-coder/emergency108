@@ -18,6 +18,8 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
+  late Animation<double> _pulseScale;
+  late Animation<double> _pulseFade;
   static const Duration _minimumSplashDuration = Duration(milliseconds: 2200);
 
   @override
@@ -31,8 +33,14 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     );
 
     _scaleAnimation = Tween<double>(begin: 0.5, end: 1.2).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutExpo),
     );
+    final pulseCurve = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutExpo,
+    );
+    _pulseScale = Tween<double>(begin: 0.55, end: 1.45).animate(pulseCurve);
+    _pulseFade = Tween<double>(begin: 0.75, end: 0).animate(pulseCurve);
 
     _controller.forward();
 
@@ -133,8 +141,14 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                 child: SizedBox(
                   width: 200,
                   height: 200,
-                  child: CustomPaint(
-                    painter: _PulsePainter(progress),
+                  child: ScaleTransition(
+                    scale: _pulseScale,
+                    child: FadeTransition(
+                      opacity: _pulseFade,
+                      child: CustomPaint(
+                        painter: _PulsePainter(progress),
+                      ),
+                    ),
                   ),
                 ),
               ),

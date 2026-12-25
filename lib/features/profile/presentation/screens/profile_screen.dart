@@ -27,15 +27,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _isLoading = false;
   
   final List<String> _bloodGroups = [
-    'Select',
-    'A+',
-    'A-',
-    'B+',
-    'B-',
-    'AB+',
-    'AB-',
     'O+',
+    'A+',
+    'B+',
+    'AB+',
     'O-',
+    'A-',
+    'B-',
+    'AB-',
   ];
 
   bool _isEditing = true;
@@ -545,50 +544,31 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 
                 const SizedBox(height: 8),
                 
-                // Blood Group Dropdown
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.7),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Colors.black.withOpacity(0.2),
-                      width: 1,
-                    ),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      value: _selectedBloodGroup,
-                      isExpanded: true,
-                      icon: Icon(
-                        Icons.arrow_drop_down,
-                        color: Colors.black.withOpacity(0.6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _bloodGroups.map((group) {
+                    final selected = _selectedBloodGroup == group;
+                    return ChoiceChip(
+                      label: Text(group),
+                      selected: selected,
+                      onSelected: !_isEditing
+                          ? null
+                          : (_) => setState(() => _selectedBloodGroup = group),
+                      selectedColor: AppTheme.ink,
+                      backgroundColor: AppTheme.surface,
+                      side: BorderSide(
+                        color: selected ? AppTheme.ink : AppTheme.line,
                       ),
-                      style: GoogleFonts.inter(
-                        fontSize: 16,
-                        color: Colors.black87,
+                      labelStyle: TextStyle(
+                        color: selected ? Colors.white : AppTheme.ink,
+                        fontWeight: FontWeight.w700,
                       ),
-                      dropdownColor: Colors.white,
-                      items: _bloodGroups.map((String value) {
-                        return DropdownMenuItem<String>(
-                          value: value,
-                          child: Text(
-                            value,
-                            style: GoogleFonts.inter(
-                              color: value == 'Select'
-                                  ? Colors.black38
-                                  : Colors.black87,
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: _isEditing ? (String? newValue) {
-                        setState(() {
-                          _selectedBloodGroup = newValue!;
-                        });
-                      } : null,
-                    ),
-                  ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    );
+                  }).toList(),
                 ),
                 
                 const SizedBox(height: 24),
